@@ -17,6 +17,67 @@ LABELS = {
 }
 
 
+def render_repetition_diagram(directory: Path):
+    """Illustrate frozen-prefix diagnosis without depicting invented measurements."""
+    with plt.rc_context({**STYLE, "svg.fonttype": "path", "svg.hashsalt": "opd-repetition"}):
+        fig, ax = plt.subplots(figsize=(12, 4.4))
+        ax.set(xlim=(0, 1), ylim=(0, 1))
+        ax.axis("off")
+        ax.text(
+            0.03,
+            0.92,
+            "Inspect the next choice where reasoning starts to repeat",
+            fontsize=18,
+            weight="bold",
+            color=NAVY,
+        )
+        for x, title, detail, color in (
+            (
+                0.03,
+                "Saved responses",
+                "Six validation questions\nOriginal response token IDs",
+                BLUE,
+            ),
+            (
+                0.37,
+                "Frozen models",
+                "One teacher and three students\nIdentical response prefixes",
+                PURPLE,
+            ),
+            (
+                0.71,
+                "Next-token evidence",
+                "Stopping and repeated text\nTeacher temperatures 0.1 and 1",
+                TEAL,
+            ),
+        ):
+            _panel(ax, x, 0.39, 0.26, 0.33, title, detail, color)
+        for x in (0.30, 0.64):
+            ax.annotate(
+                "",
+                xy=(x + 0.06, 0.55),
+                xytext=(x, 0.55),
+                arrowprops={"arrowstyle": "-|>", "lw": 2, "color": SLATE},
+            )
+        ax.text(
+            0.5,
+            0.22,
+            "A completed answer and a repeated reasoning line provide different contexts.",
+            ha="center",
+            fontsize=12,
+            color=NAVY,
+        )
+        ax.text(
+            0.5,
+            0.10,
+            "Workflow illustration. All model weights stay fixed during these probes.",
+            ha="center",
+            fontsize=10,
+            color=SLATE,
+        )
+        _save(fig, directory, "repetition_diagnostic")
+
+
 def _panel(ax, x, y, w, h, title, detail, color):
     ax.add_patch(
         FancyBboxPatch(
@@ -426,6 +487,8 @@ def plot_pipeline_run(directory):
             label = path.parent.name.replace("pilot_lr_", "On-policy LR ").replace(
                 "supervised_kd", "Supervised KD"
             )
+            if "reference_responses" in history[0]:
+                label = label.replace("On-policy", "Mixed prefixes")
             axes[0].plot([r["step"] for r in history], [r["loss"] for r in history], label=label)
             measured = [r for r in history if "generated_validation" in r]
             axes[1].plot(

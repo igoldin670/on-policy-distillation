@@ -28,7 +28,7 @@ from src.profiles import (
     profile_protocol,
 )
 from src.qwen38.model_upgrade import inspect_upgrade, load_upgrade_models
-from src.training_safety import TrainingSafetyConfig
+from src.training_safety import TrainingSafetyConfig, ValidationSafetyConfig
 from src.utils import (
     freeze_experiment_source,
     notebook_code_hash,
@@ -284,7 +284,9 @@ def make_context(
     return context
 
 
-def _specification(state, directory, config, checkpoint_hashes, *, kind):
+def _specification(
+    state, directory, config, checkpoint_hashes, *, kind, student_responses_per_update=None
+):
     code = source_hashes(state["root"])
     signature = opd.experiment_signature(
         config,
@@ -294,6 +296,7 @@ def _specification(state, directory, config, checkpoint_hashes, *, kind):
         state["protocol"]["generation_config"],
         code,
         model_profile=state["profile"],
+        student_responses_per_update=student_responses_per_update,
     )
     payload = dict(
         signature=signature,
@@ -303,8 +306,12 @@ def _specification(state, directory, config, checkpoint_hashes, *, kind):
         protocol=state["protocol"],
         code_hashes=code,
         starting_checkpoint_hashes=checkpoint_hashes,
-        safety_policy=asdict(TrainingSafetyConfig()) if kind != "reference_solution_sft" else None,
+        safety_policy=asdict(ValidationSafetyConfig())
+        if kind != "reference_solution_sft"
+        else None,
     )
+    if student_responses_per_update is not None:
+        payload["student_responses_per_update"] = student_responses_per_update
     path = Path(directory) / "experiment.json"
     if path.exists() and json.loads(path.read_text()) != json.loads(json.dumps(payload)):
         raise ValueError("Experiment inputs or code changed. Use a fresh run directory.")
@@ -519,9 +526,59 @@ def teacher_evaluation_examples(state, examples):
 
 
 PILOT_LEARNING_RATES = (1e-6, 5e-6)
+MIXED_STUDENT_RESPONSES = 4
+SINGLE_PILOT_PREFIXES = {
+    "temperature_pilot": "gkd_temperature1_",
+    "mixed_prefix_pilot": "gkd_mixed_prefix_",
+}
 
 
-def _pilot_passes(result, baseline_nll, baseline_accuracy, required_steps):
+def temperature_pilot_recipe(profile, config=None):
+    """The predeclared single-rate follow-up, with the original scheduler horizon."""
+    config = config or opd.OPDConfig(
+        eos_loss_mode="semantic_stop",
+        eos_token_ids=tuple(profile["eos_token_ids"]),
+        teacher_context="qwen3_5_nonthinking_v1"
+        if profile["profile"] == "qwen38"
+        else "qwen3_nonthinking_v1",
+    )
+    return replace(
+        config,
+        teacher_temperature=1.0,
+        learning_rate=1e-6,
+        pilot_updates=32,
+        validation_interval=8,
+        checkpoint_interval=8,
+        pilot_check_interval=8,
+    )
+
+
+def mixed_prefix_pilot_recipe(profile, config=None):
+    """Keep the temperature-1.0 recipe and bound the mixed pilot to 16 updates."""
+    return replace(
+        temperature_pilot_recipe(profile, config),
+        accumulation_steps=8,
+        pilot_updates=16,
+        checkpoint_interval=4,
+        validation_interval=4,
+        pilot_check_interval=4,
+    )
+
+
+def mixed_quality_gates(starting, final):
+    """Require the candidate to match the starting student's validation counts."""
+    return {
+        "matched_validation_size": final.get("questions") == starting["questions"],
+        "strict_accuracy": final.get("strict_accuracy", -1) >= starting["strict_accuracy"],
+        "format_compliance": final.get("format_compliance", -1) >= starting["format_compliance"],
+        "token_limit_stops": final.get("token_limit_stops", float("inf"))
+        <= starting["token_limit_stops"],
+    }
+
+
+def _pilot_passes(
+    result, baseline_nll, baseline_accuracy, required_steps, *, baseline_validation=None
+):
     history = result.get("history", [])
     if (
         result.get("status") != "pilot_complete"
@@ -534,13 +591,18 @@ def _pilot_passes(result, baseline_nll, baseline_accuracy, required_steps):
         history,
         opd.OPDConfig(),
         baseline_nll,
-        safety_policy=TrainingSafetyConfig(),
+        safety_policy=ValidationSafetyConfig()
+        if baseline_validation is not None
+        else TrainingSafetyConfig(),
         baseline_accuracy=baseline_accuracy,
+        baseline_validation=baseline_validation,
     )
     return result.get("validation_status") == "completed" and not health["pause"]
 
 
-def select_pilot(pilots, config, baseline_nll, baseline_accuracy, signature):
+def select_pilot(
+    pilots, config, baseline_nll, baseline_accuracy, signature, *, baseline_validation=None
+):
     """Seal the predeclared ranking against the complete measured pilot records."""
     if set(pilots) != {str(rate) for rate in PILOT_LEARNING_RATES}:
         raise ValueError("Complete both predeclared pilots before selecting a full recipe.")
@@ -548,7 +610,13 @@ def select_pilot(pilots, config, baseline_nll, baseline_accuracy, signature):
     accepted = [
         (float(rate), result)
         for rate, result in pilots.items()
-        if _pilot_passes(result, baseline_nll, baseline_accuracy, required_steps)
+        if _pilot_passes(
+            result,
+            baseline_nll,
+            baseline_accuracy,
+            required_steps,
+            baseline_validation=baseline_validation,
+        )
     ]
     decision = {
         "status": "review_required",
@@ -575,10 +643,12 @@ def _run_distillation(
     state, *, sft_run_directory=None, run_directory=None, stage="pilot", config=None
 ):
     """Two predeclared pilots, then matched supervised/on-policy KD and final testing."""
-    if stage not in {"pilot", "full"}:
-        raise ValueError("Choose pilot or full.")
+    if stage not in {"pilot", "full", *SINGLE_PILOT_PREFIXES}:
+        raise ValueError("Choose pilot, temperature_pilot, mixed_prefix_pilot, or full.")
+    mixed = stage == "mixed_prefix_pilot"
+    student_responses = MIXED_STUDENT_RESPONSES if mixed else None
     if (
-        stage == "pilot"
+        stage != "full"
         and run_directory is not None
         and (Path(run_directory) / "full_stage.json").exists()
     ):
@@ -618,13 +688,25 @@ def _run_distillation(
         validation_interval=8,
         checkpoint_interval=8,
     )
+    if stage == "temperature_pilot":
+        # This follow-up changes teacher confidence from the recorded low-rate
+        # recipe. The full scheduler horizon remains config.optimizer_steps.
+        config = temperature_pilot_recipe(state["profile"], config)
+    elif mixed:
+        config = mixed_prefix_pilot_recipe(state["profile"], config)
     parent_signature = _specification(
-        state, directory, config, evidence["checkpoint_hashes"], kind="controlled_gkd"
+        state,
+        directory,
+        config,
+        evidence["checkpoint_hashes"],
+        kind=stage if stage in SINGLE_PILOT_PREFIXES else "controlled_gkd",
+        student_responses_per_update=student_responses,
     )
     # Reserve enough for two retained snapshots plus an accepted one per arm,
     # an atomic write, pilot alternatives and final student checkpoints.
     parameter_bytes = sum(p.stat().st_size for p in checkpoint.glob("*.safetensors"))
-    storage_required = 32 * parameter_bytes + 4 * 2**30
+    snapshot_multiplier = 12 if stage in SINGLE_PILOT_PREFIXES else 32
+    storage_required = snapshot_multiplier * parameter_bytes + 4 * 2**30
     if shutil.disk_usage(directory).free < storage_required:
         raise RuntimeError(
             f"Recovery storage needs approximately {storage_required / 2**30:.1f} GiB free. Check personal quota too."
@@ -673,42 +755,56 @@ def _run_distillation(
     write_json(directory / "fixed_validation_trajectories.json", diagnostics)
     teacher = _load_teacher(state)
     try:
-        # The teacher is scored under its non-thinking chat prefix, consistently
-        # with KD conditioning. Reference answers never enter generation inputs.
-        teacher_examples = teacher_evaluation_examples(state, state["splits"]["validation"])
-        teacher_validation = evaluate_model(
-            teacher,
-            state,
-            teacher_examples,
-            directory,
-            "teacher_validation",
-            parent_signature,
-            device,
-            dtype,
-            budget,
-        )
-        write_json(
-            directory / "teacher_readiness.json",
-            {
-                "student_strict_accuracy": baseline["scores"]["strict"]["accuracy"],
-                "teacher_strict_accuracy": teacher_validation["scores"]["strict"]["accuracy"],
-                "teacher_exceeds_student": teacher_validation["scores"]["strict"]["accuracy"]
-                > baseline["scores"]["strict"]["accuracy"],
-            },
-        )
+        # The new pilot compares student checkpoints. The frozen teacher
+        # already has a recorded generation benchmark for this recipe.
+        if not mixed:
+            # The teacher is scored under its non-thinking chat prefix, consistently
+            # with KD conditioning. Reference answers never enter generation inputs.
+            teacher_examples = teacher_evaluation_examples(state, state["splits"]["validation"])
+            teacher_validation = evaluate_model(
+                teacher,
+                state,
+                teacher_examples,
+                directory,
+                "teacher_validation",
+                parent_signature,
+                device,
+                dtype,
+                budget,
+            )
+            write_json(
+                directory / "teacher_readiness.json",
+                {
+                    "student_strict_accuracy": baseline["scores"]["strict"]["accuracy"],
+                    "teacher_strict_accuracy": teacher_validation["scores"]["strict"]["accuracy"],
+                    "teacher_exceeds_student": teacher_validation["scores"]["strict"]["accuracy"]
+                    > baseline["scores"]["strict"]["accuracy"],
+                },
+            )
         pilots = (
             json.loads((directory / "pilots.json").read_text())
             if (directory / "pilots.json").exists()
             else {}
         )
-        rates_to_run = () if stage == "full" else PILOT_LEARNING_RATES
+        rates_to_run = (
+            ()
+            if stage == "full"
+            else (
+                (config.learning_rate,) if stage in SINGLE_PILOT_PREFIXES else PILOT_LEARNING_RATES
+            )
+        )
         for rate in rates_to_run:
             budget.require_time()
             recipe = replace(config, learning_rate=rate)
             child = directory / f"pilot_lr_{rate:g}"
             child.mkdir(exist_ok=True)
             signature = _specification(
-                state, child, recipe, evidence["checkpoint_hashes"], kind="on_policy_gkd"
+                state,
+                child,
+                recipe,
+                evidence["checkpoint_hashes"],
+                kind="mixed_prefix_gkd" if mixed else "on_policy_gkd",
+                student_responses_per_update=student_responses,
             )
             context = make_context(
                 state,
@@ -721,8 +817,10 @@ def _run_distillation(
                 device,
                 dtype,
                 diagnostics,
-                TrainingSafetyConfig(),
+                ValidationSafetyConfig(),
             )
+            if mixed:
+                context["student_responses_per_update"] = student_responses
             result = run_training_arm(
                 context,
                 "on_policy",
@@ -734,8 +832,49 @@ def _run_distillation(
             write_json(directory / "pilots.json", pilots)
             if result["status"] == "walltime_paused":
                 return dict(directory=str(directory), status="walltime_paused", pilots=pilots)
+        if stage in SINGLE_PILOT_PREFIXES:
+            result = pilots[str(config.learning_rate)]
+            starting_validation = sft.evaluation_summary(baseline, "starting_sft", "validation")
+            passed = _pilot_passes(
+                result,
+                baseline_nll,
+                baseline["scores"]["strict"]["accuracy"],
+                min(config.pilot_updates, config.optimizer_steps),
+                baseline_validation=starting_validation,
+            )
+            gates = (
+                mixed_quality_gates(starting_validation, result.get("final_validation", {}))
+                if mixed
+                else {}
+            )
+            review = {
+                "directory": str(directory),
+                "status": "pilot_passed_review"
+                if passed and all(gates.values())
+                else "review_required",
+                "stage": stage,
+                "teacher_temperature": 1.0,
+                "learning_rate": 1e-6,
+                "completed_steps": result["completed_steps"],
+                "pilots": pilots,
+                "full_continuation": "Separate recipe review required.",
+            }
+            if mixed:
+                review.update(
+                    pilot_status=result["status"],
+                    student_responses_per_update=student_responses,
+                    reference_responses_per_update=config.accumulation_steps - student_responses,
+                    matches_starting_validation=gates,
+                )
+            write_json(directory / f"{stage}_review.json", review)
+            return review
         selection = select_pilot(
-            pilots, config, baseline_nll, baseline["scores"]["strict"]["accuracy"], parent_signature
+            pilots,
+            config,
+            baseline_nll,
+            baseline["scores"]["strict"]["accuracy"],
+            parent_signature,
+            baseline_validation=sft.evaluation_summary(baseline, "starting_sft", "validation"),
         )
         selection_path = directory / "selection.json"
         if stage == "full":
@@ -785,7 +924,7 @@ def _run_distillation(
                 device,
                 dtype,
                 diagnostics,
-                TrainingSafetyConfig(),
+                ValidationSafetyConfig(),
             )
             results[arm] = run_training_arm(context, arm, teacher, recover_pause_validation=True)
             write_json(directory / "training_results.json", results)
@@ -867,8 +1006,16 @@ def run_distillation(
     directory = (
         Path(run_directory)
         if run_directory
-        else new_directory(state["root"], "gkd_" + state["profile"]["profile"])
+        else new_directory(
+            state["root"],
+            SINGLE_PILOT_PREFIXES.get(stage, "gkd_") + state["profile"]["profile"],
+        )
     )
+    specification_path = directory / "experiment.json"
+    if specification_path.is_file():
+        saved_kind = json.loads(specification_path.read_text()).get("kind")
+        if stage != saved_kind and ({stage, saved_kind} & SINGLE_PILOT_PREFIXES.keys()):
+            raise ValueError("Use a separate run directory for each pilot recipe.")
     directory.mkdir(parents=True, exist_ok=True)
     try:
         result = _run_distillation(

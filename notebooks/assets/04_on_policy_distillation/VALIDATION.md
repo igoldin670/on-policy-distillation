@@ -100,3 +100,13 @@ to qualify the selected Qwen3.5-0.8B-Base student and Qwen3.8-27B teacher. Real 
 generation/scoring, peak GPU memory, maximum-length behavior, a fresh baseline and
 SFT checkpoint, revised guarded optimization, and quality gains remain pending.
 The existing 03 weights belong to the historical Qwen3 student.
+
+## November 17 frozen repetition diagnostic
+
+Part 9 now reads the saved Qwen3.8 pilot evidence and scores six selected validation
+questions with frozen models. The shared helper completed 696 rows on the existing
+Colab A100 80GB through the official CLI. The notebook records the CLI provenance,
+full response-ID selection, and complete measurements. New-model training uses
+version 3 validation completion and format guards. Historical decisions retain
+version 2. See the repository validation record and the recorded Qwen3.8 evidence
+folder for test results and measurement limits.

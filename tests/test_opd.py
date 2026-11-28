@@ -62,6 +62,7 @@ from src.opd import (
     validate_trajectory_log,
 )
 from src.opd_loss import forward_kl_loss, forward_kl_per_token
+from src.opd_runner import run_training_arm
 from src.sft import (
     collate_examples,
     evaluation_summary,
@@ -418,9 +419,7 @@ class TrainingTests(unittest.TestCase):
         self.assertEqual(scheduler.last_epoch, epoch)
         self.assertTrue(all(torch.equal(v, original[k]) for k, v in model.state_dict().items()))
 
-    def test_actual_notebook_loop_executes_both_arms_with_random_models(self):
-        notebook = json.loads((ROOT / "notebooks/04_on_policy_distillation.ipynb").read_text())
-        loop = next("".join(c["source"]) for c in notebook["cells"] if c["id"] == "opd-train-arm")
+    def test_shared_loop_executes_both_arms_with_random_models(self):
         with tempfile.TemporaryDirectory() as folder:
             directory, tokenizer = Path(folder), tiny_tokenizer()
             checkpoint = directory / "initial"
@@ -494,8 +493,7 @@ class TrainingTests(unittest.TestCase):
                 validate_trajectory_log=validate_trajectory_log,
             )
             with redirect_stdout(io.StringIO()):
-                exec(compile(loop, "notebook04_training_cell", "exec"), namespace)
-                namespace["train_arm"] = partial(namespace["train_arm"], namespace)
+                namespace["train_arm"] = partial(run_training_arm, namespace)
                 control = namespace["train_arm"]("sft_control")
                 teacher = tiny_model(77).requires_grad_(False).eval()
                 on_policy = namespace["train_arm"]("on_policy", teacher=teacher)
@@ -980,10 +978,7 @@ class StagedTrainingTests(unittest.TestCase):
             },
             evaluate_and_save=evaluate,
         )
-        notebook = json.loads((ROOT / "notebooks/04_on_policy_distillation.ipynb").read_text())
-        source = next("".join(c["source"]) for c in notebook["cells"] if c["id"] == "opd-train-arm")
-        exec(compile(source, "actual_staged_notebook_loop", "exec"), namespace)
-        namespace["train_arm"] = partial(namespace["train_arm"], namespace)
+        namespace["train_arm"] = partial(run_training_arm, namespace)
         return namespace
 
     def test_pilot_resume_matches_uninterrupted_weights_rng_and_schedule(self):

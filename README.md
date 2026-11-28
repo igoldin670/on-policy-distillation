@@ -40,9 +40,18 @@ recovery behavior, evaluation rules, and observed failures inspectable.
 | Intended runtime | Amarel with two allocated 40GB-or-larger GPUs, or a qualified 80GB GPU |
 
 The shared tokenizers and output heads have been inspected using pinned files.
-The training workflow is implemented. **New-model GPU qualification, training,
-and any quality gain remain pending.** The older Qwen3 experiments have separate
+**The November 17 Colab A100 run completed GPU qualification and supervised
+training. Both distillation pilots paused at their safety thresholds.** Their
+validation results require review before a longer run. The older Qwen3 experiments
+have separate
 [archived notebooks](notebooks/assets/historical_notebooks/README.md) and evidence.
+
+The November 28 Amarel mixed-prefix pilot paused at update 12 when more answers
+reached the token limit and fewer followed the required format. The next
+experiment will test direct supervised learning on complete worked solutions
+alongside teacher feedback on student-generated answers, following an idea from
+Luo et al. [Recorded results](notebooks/04_on_policy_distillation.ipynb) ·
+[Stable-OPD paper](https://arxiv.org/html/2604.08527v1)
 
 ## Notebook roadmap
 
@@ -50,13 +59,20 @@ and any quality gain remain pending.** The older Qwen3 experiments have separate
 | :--- | :--- | :--- |
 | [01 · Distillation mechanics](notebooks/01_reverse_kl_demo.ipynb) | One trajectory, token probabilities, reverse KL, gradients, and one update | Historical A100 mechanics checks |
 | [02 · Baseline evaluation](notebooks/02_baseline_evaluation.ipynb) | Frozen numeric checkers, formatting, extraction, and response-length analysis | Historical generation plus CPU replay |
-| [03 · Supervised cold start](notebooks/03_sft_cold_start.ipynb) | Fresh profile-aware SFT and a verified checkpoint handoff | New-profile implementation with isolated CPU integration tests |
-| [04 · Controlled on-policy distillation](notebooks/04_on_policy_distillation.ipynb) | Two learning-rate pilots, reference-prefix control, guarded continuation, and paired evaluation | New-profile implementation, historical failure audit, pending GPU study |
-| [05 · Model qualification](notebooks/05_qwen38_restart.ipynb) | Tokenizer identity, causal scoring, synthetic memory/update/reload probes | Pinned-file inspection and tiny-model CPU checks, pending real GPU qualification |
+| [03 · Supervised cold start](notebooks/03_sft_cold_start.ipynb) | Profile-aware SFT and a verified checkpoint handoff | Completed Colab A100 training, with checkpoint and report preserved locally |
+| [04 · Guarded on-policy distillation](notebooks/04_on_policy_distillation.ipynb) | A four-and-four mixed pilot, with both response sources scored by the same teacher | GPU validation triggered a pause at update 12. Direct supervision and held-out evaluation are future work |
+| [05 · Model qualification](notebooks/05_qwen38_restart.ipynb) | Tokenizer identity, causal scoring, synthetic memory/update/reload probes | Qualification passed on a Colab A100 80 GB and two Amarel A100 40 GB GPUs |
 
 ![Student trajectory and frozen-teacher feedback](notebooks/assets/04_on_policy_distillation/on_policy_workflow.png)
 
 ## Run on Amarel
+
+Notebook 04 opens in CPU inspection mode. Its reproducible mixed-prefix recipe
+uses four student-generated responses and four worked solutions per update. It
+starts from the verified Notebook 03 checkpoint and checks the same validation
+questions every four updates. [Amarel run guide](FINAL_RUN.md#mixed-prefix-pilot)
+
+### Reproduce the training workflow
 
 The **execution order for the new models is 05 → 03 → 04**. The conceptual learning
 order remains 01 → 02 → 03 → 04. Each notebook starts independently of earlier
@@ -65,10 +81,10 @@ kernel variables.
 1. Sync the complete project and activate `~/venvs/on-policy-qwen38`.
 2. Connect VS Code to Jupyter running inside the SLURM GPU allocation.
 3. In 05, run `inspect`, then `gpu_check`. Preserve its qualification report.
-4. In 03, select `MODEL_PROFILE = "qwen38"` and `MODE = "train"`. Save the printed
-   run directory. The checkpoint and report remain on Amarel.
-5. In 04, select `MODE = "train"`, `RUN_STAGE = "pilot"`, and the completed
-   `SFT_RUN_DIRECTORY`. Inspect both predeclared learning-rate pilots.
+4. Reuse the verified 03 run. To reproduce the supervised checkpoint, select
+   `MODEL_PROFILE = "qwen38"` and `MODE = "train"` in 03, then save the run folder.
+5. To reproduce the original two-rate study in the archived 04, select `MODE = "train"` and
+   `RUN_STAGE = "pilot"`. Use `SFT_RUN_DIRECTORY` to select a specific 03 run.
 6. After a qualifying pilot, set `RUN_STAGE = "full"` and `RESUME_RUN_DIRECTORY`
    to that pilot parent folder. The selected optimizer and scheduler continue.
 
@@ -88,6 +104,43 @@ Checkpoints and reports use persistent project storage.
 
 ## What the recorded experiments showed
 
+### Amarel mixed-prefix pilot
+
+| Same 64 validation questions | Starting student | Update 4 | Update 8 | Update 12 |
+| :--- | ---: | ---: | ---: | ---: |
+| Strict matches | 17 | 18 | 14 | 18 |
+| Correct format | 56 | 56 | 53 | 43 |
+| Token-limit stops | 8 | 8 | 11 | 21 |
+
+Fourteen previously completed answers hit the limit at update 12, and one
+previously capped answer recovered. The guard paused training when the
+token-limit and format metrics both crossed their thresholds. The held-out test
+remains reserved. [Audited counts and provenance](notebooks/assets/04_on_policy_distillation/recorded_mixed_prefix.json)
+
+### Current Qwen3.8 teacher study
+
+The author ran the following measurements on a Colab A100 80GB GPU on November 17.
+The same 64 validation questions were used throughout. Local review checked the
+downloaded reports, replayed the answer checkers, and matched all three saved
+student checkpoints to their report fingerprints.
+
+| Student stage | Strict matches | Answer-format compliance | Validation token-limit stops |
+| :--- | :--- | :--- | :--- |
+| Original Qwen3.5 student | 9/64 | 50/64 | 0/64 |
+| Supervised cold start | 17/64 | 56/64 | 8/64 |
+| Distillation at `1e-6`, paused after 14 updates | 18/64 | 43/64 | 21/64 |
+| Distillation at `5e-6`, paused after 9 updates | 10/64 | 22/64 | 42/64 |
+
+The frozen teacher achieved 55/64 strict matches. The pilots showed worsening
+stopping behavior, and the higher learning rate also reduced answer accuracy.
+Both pilots failed the continuation gates. The saved selection is
+`review_required`, and the reserved 256-question test remains unused. These
+measurements establish a negative pilot result and motivate further diagnosis.
+The archived Notebook 04 and the published diagnostic evidence document the
+earlier experiments.
+
+### Historical Qwen3 study
+
 | Historical observation | Measured result |
 | :--- | :--- |
 | Original baseline | Strict matches 0/32, exploratory prose matches 17/32 |
@@ -102,6 +155,25 @@ trajectories. Grouping endings helped termination while arithmetic still regress
 The revised safeguards replay a pause at update 8 in both histories. These old-model
 results motivate the new controlled study. They provide no new-model improvement claim.
 [Audited evidence](notebooks/assets/04_on_policy_distillation/recorded_eos_comparison/README.md)
+
+## Repository layout
+
+| Location | Purpose |
+| :--- | :--- |
+| `notebooks/` | Guided experiments, saved outputs, and explanatory diagrams |
+| `src/` | Shared data, scoring, losses, training, recovery, and plotting code |
+| `src/qwen38/` | New-model compatibility and GPU qualification checks |
+| `configs/` | Pinned model profiles and experiment defaults |
+| `scripts/` | Validation, inspection, evidence audits, and figure generation |
+| `tests/` | CPU regression and tiny-model integration tests |
+| `assets/` | Repository presentation graphics |
+| `results/` | Local experiment runs and generated QA reports, ignored by Git |
+| `artifacts/` | Local downloaded checkpoints and reports, ignored by Git |
+
+Start with the notebook roadmap above and the [script guide](scripts/README.md).
+Downloaded evidence is grouped by model family and run identity. Each local
+transfer retains its original filename, checksums, and source-location record.
+Historical evidence and its captured source stay together in the notebook assets.
 
 ## Reproduce CPU validation
 

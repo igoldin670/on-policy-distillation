@@ -14,6 +14,28 @@ import torch
 from transformers import get_linear_schedule_with_warmup
 
 
+def reference_trajectory(example, context, policy_step):
+    """Build an off-policy trajectory from the saved worked solution."""
+    prompt = example["input_ids"][: example["prompt_length"]]
+    response = example["input_ids"][example["prompt_length"] :]
+    teacher_prompt = example["teacher_prompt_token_ids"]
+    return {
+        "example_id": example["example_id"],
+        "policy_step": policy_step,
+        "sampling_source": "reference",
+        "response_text": context["tokenizer"].decode(response, skip_special_tokens=True),
+        "prompt_token_ids": prompt,
+        "response_token_ids": response,
+        "complete_sequence_ids": prompt + response,
+        "prompt_length": len(prompt),
+        "response_length": len(response),
+        "teacher_prompt_token_ids": teacher_prompt,
+        "teacher_prompt_length": len(teacher_prompt),
+        "ended_with_eos": response[-1] in context["stop_token_ids"],
+        "hit_token_limit": False,
+    }
+
+
 def run_training_arm(
     context,
     arm,
@@ -43,6 +65,18 @@ def run_training_arm(
     # Explicit overrides keep comparison arms independent. Existing pilot/full
     # calls use the notebook's selected recipe and run directory.
     config = run_config if run_config is not None else context["config"]
+    student_count = context.get("student_responses_per_update")
+    audit_options = {}
+    if student_count is not None:
+        if (
+            arm != "on_policy"
+            or type(student_count) is not int
+            or not 0 < student_count < config.accumulation_steps
+        ):
+            raise ValueError(
+                "The mixed pilot needs both sampled and reference responses per update."
+            )
+        audit_options["student_responses_per_update"] = student_count
     run_directory = (
         Path(output_directory) if output_directory is not None else context["run_directory"]
     )
@@ -63,6 +97,11 @@ def run_training_arm(
     baseline_accuracy = (
         context.get("starting_validation", {}).get("scores", {}).get("strict", {}).get("accuracy")
     )
+    baseline_validation = None
+    if safety_policy is not None and safety_policy.version >= 3:
+        baseline_validation = context["evaluation_summary"](
+            context["starting_validation"], "starting_sft", "validation"
+        )
 
     def assess_health():
         if safety_policy is not None or arm == "on_policy":
@@ -72,6 +111,7 @@ def run_training_arm(
                 context["starting_validation_loss"],
                 safety_policy=safety_policy,
                 baseline_accuracy=baseline_accuracy,
+                baseline_validation=baseline_validation,
             )
         return {"pause": False, "warnings": []}
 
@@ -228,9 +268,15 @@ def run_training_arm(
             save_boundary_measurements(
                 run_directory, record, boundary_snapshot, signature, safety_policy, complete=True
             )
-            if not assess_health()["pause"]:
+            assessment = assess_health()
+            if not assessment["pause"]:
                 accept_checkpoint(
-                    run_directory, boundary_snapshot, record, signature, safety_policy
+                    run_directory,
+                    boundary_snapshot,
+                    record,
+                    signature,
+                    safety_policy,
+                    assessment=assessment,
                 )
         record_progress(record["step"], "validation", "completed")
         return measured
@@ -270,6 +316,8 @@ def run_training_arm(
             status = pause_kind(result["health"])
             result["status"] = status
             result["pause_reason"] = "training or validation safety threshold"
+            if "final_validation" in result:
+                result["final_validation"]["stage"] = status
         context["write_json"](run_directory / f"{arm}_history.json", history)
         context["write_json"](run_directory / f"{arm}_pause.json", result)
         context["write_json"](run_directory / f"{arm}_{status}.json", result)
@@ -297,7 +345,11 @@ def run_training_arm(
     if arm == "on_policy":
         context["truncate_uncommitted_trajectories"](trajectory_path, completed_steps)
         context["validate_trajectory_log"](
-            trajectory_path, context["train_examples"], completed_steps, config.accumulation_steps
+            trajectory_path,
+            context["train_examples"],
+            completed_steps,
+            config.accumulation_steps,
+            **audit_options,
         )
     elif arm == "supervised_kd":
         context["truncate_uncommitted_trajectories"](
@@ -418,10 +470,10 @@ def run_training_arm(
             step_started = time.perf_counter()
             student.train()
             if arm == "on_policy":
-                # All eight fresh responses come from the same unchanged policy.
+                # Generate the sampled responses before any student weights change.
                 record_progress(update_index, "student_generation")
                 trajectories = []
-                for example_index, example in enumerate(examples):
+                for example_index, example in enumerate(examples[:student_count]):
                     if safety_policy is not None:
                         budget.require_time()
                         record_progress(
@@ -442,6 +494,11 @@ def run_training_arm(
                             policy_step=update_index - 1,
                         )
                     )
+                if student_count is not None:
+                    trajectories.extend(
+                        reference_trajectory(example, context, update_index - 1)
+                        for example in examples[student_count:]
+                    )
                 record_progress(update_index, "teacher_scoring_and_backward")
                 metrics = context["backward_opd_group"](
                     student,
@@ -454,33 +511,24 @@ def run_training_arm(
                     policy_step=update_index - 1,
                     before_trajectory=budget.require_time if safety_policy is not None else None,
                 )
+                if student_count is not None:
+                    # Worked solutions contribute to KL, but never to the rollout stop rate.
+                    sampled = trajectories[:student_count]
+                    flags = [row["hit_token_limit"] for row in sampled]
+                    metrics.update(
+                        student_responses=len(sampled),
+                        reference_responses=len(trajectories) - len(sampled),
+                        response_limit_flags=flags,
+                        token_limit_stops=sum(flags),
+                        eos_stops=sum(row["ended_with_eos"] for row in sampled),
+                    )
             elif arm == "supervised_kd":
                 # Reference IDs supply off-policy prefixes. The same teacher,
                 # full-head divergence and response averaging isolate data source.
                 trajectories = []
                 for example in examples:
                     budget.require_time()
-                    prompt = example["input_ids"][: example["prompt_length"]]
-                    response = example["input_ids"][example["prompt_length"] :]
-                    trajectories.append(
-                        {
-                            "example_id": example["example_id"],
-                            "policy_step": update_index - 1,
-                            "sampling_source": "reference",
-                            "response_text": context["tokenizer"].decode(
-                                response, skip_special_tokens=True
-                            ),
-                            "prompt_token_ids": prompt,
-                            "response_token_ids": response,
-                            "complete_sequence_ids": prompt + response,
-                            "prompt_length": len(prompt),
-                            "response_length": len(response),
-                            "teacher_prompt_token_ids": example["teacher_prompt_token_ids"],
-                            "teacher_prompt_length": len(example["teacher_prompt_token_ids"]),
-                            "ended_with_eos": response[-1] in context["stop_token_ids"],
-                            "hit_token_limit": False,
-                        }
-                    )
+                    trajectories.append(reference_trajectory(example, context, update_index - 1))
                 context["append_trajectories"](
                     run_directory / "reference_trajectories.jsonl", trajectories
                 )
@@ -544,7 +592,8 @@ def run_training_arm(
             print(
                 f"{arm} [{config.eos_loss_mode}] | update {update_index:3d}/{config.optimizer_steps} | "
                 f"loss {metrics['loss']:.4f} | mean response tokens {metrics['response_tokens'] / metrics['examples']:.1f} | "
-                f"cap stops {metrics['token_limit_stops']}/{metrics['examples']} | EOS stops {metrics.get('eos_stops', 'reference')}",
+                f"cap stops {metrics['token_limit_stops']}/{metrics.get('student_responses', metrics['examples'])} | "
+                f"EOS stops {metrics.get('eos_stops', 'reference')}",
                 flush=True,
             )
             interval = (
@@ -636,7 +685,11 @@ def run_training_arm(
     context["release_cuda_memory"]()
     if arm == "on_policy":
         context["validate_trajectory_log"](
-            trajectory_path, context["train_examples"], len(history), config.accumulation_steps
+            trajectory_path,
+            context["train_examples"],
+            len(history),
+            config.accumulation_steps,
+            **audit_options,
         )
     if pause_status is not None or len(history) < config.optimizer_steps:
         status = pause_status or "pilot_complete"

@@ -1,0 +1,92 @@
+{
+  "run": "gkd_mixed_prefix_qwen38_20261128T152740653031Z",
+  "executed_on": "2026-11-28",
+  "hardware": "Two NVIDIA A100 40 GB GPUs on Rutgers Amarel",
+  "source_report": {
+    "file": "report_stage_20261128T160013083751Z.zip",
+    "sha256": "c485aa83dd83342d9b867c69b418da05329cb9de50f9aef2a758370cd171e659",
+    "verified_inventory_entries": 91
+  },
+  "stage": "mixed_prefix_pilot",
+  "updates_planned": 16,
+  "updates_completed": 12,
+  "status": "quality_paused",
+  "review_status": "review_required",
+  "recipe": {
+    "student_responses_per_update": 4,
+    "worked_solutions_per_update": 4,
+    "loss_for_both_sources": "Full-vocabulary forward KL with grouped EOS",
+    "teacher_temperature": 1.0,
+    "learning_rate": 1e-06,
+    "seed": 42,
+    "scheduler_horizon_updates": 128,
+    "validation_interval_updates": 4
+  },
+  "validation": {
+    "questions": 64,
+    "identical_order_across_checkpoints": true,
+    "decoding": "Greedy",
+    "response_token_limit": 512,
+    "metric_definitions": {
+      "strict_matches": "Numeric matches extracted by the required final-answer format checker",
+      "formatted_answers": "Responses the strict checker could parse",
+      "exploratory_prose_matches": "Numeric matches extracted by the exploratory prose checker",
+      "token_limit_stops": "Responses that reached the generation budget without an ending token"
+    },
+    "checkpoints": [
+      {
+        "update": 0,
+        "strict_matches": 17,
+        "formatted_answers": 56,
+        "exploratory_prose_matches": 17,
+        "token_limit_stops": 8
+      },
+      {
+        "update": 4,
+        "strict_matches": 18,
+        "formatted_answers": 56,
+        "exploratory_prose_matches": 18,
+        "token_limit_stops": 8
+      },
+      {
+        "update": 8,
+        "strict_matches": 14,
+        "formatted_answers": 53,
+        "exploratory_prose_matches": 14,
+        "token_limit_stops": 11
+      },
+      {
+        "update": 12,
+        "strict_matches": 18,
+        "formatted_answers": 43,
+        "exploratory_prose_matches": 17,
+        "token_limit_stops": 21
+      }
+    ],
+    "newly_capped_at_update_12": 14,
+    "formerly_capped_now_finished": 1,
+    "newly_capped_with_final_answer_marker": 0,
+    "example": {
+      "id": "gsm8k/train/6986",
+      "repeated_line": "The distance from home to the event is 400 miles.",
+      "occurrences": 30
+    }
+  },
+  "guard_reasons": [
+    {
+      "metric": "validation_cap_fraction",
+      "observed": 0.328125,
+      "limit": 0.175
+    },
+    {
+      "metric": "format_compliance",
+      "observed": 0.671875,
+      "limit": 0.825
+    }
+  ],
+  "sampled_training_responses": {
+    "total": 48,
+    "token_limit_stops": 7
+  },
+  "held_out_test_evaluated": false
+}

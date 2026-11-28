@@ -7,12 +7,15 @@ import math
 import random
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import ClassVar
 
 from src.utils import sha256_file, write_json
 
 
 @dataclass(frozen=True)
 class TrainingSafetyConfig:
+    # Version 2 remains available for replaying the original recorded decisions.
+    policy_version: ClassVar[int] = 2
     version: int = 2
     max_nll_ratio: float = 1.10
     max_accuracy_drop: float = 0.05
@@ -20,7 +23,7 @@ class TrainingSafetyConfig:
     response_window: int = 32
 
     def __post_init__(self):
-        if self.version != 2:
+        if self.version != self.policy_version:
             raise ValueError("Unsupported training safety policy version.")
         if not math.isfinite(self.max_nll_ratio) or self.max_nll_ratio <= 1:
             raise ValueError("NLL ratio must be finite and greater than one.")
@@ -36,12 +39,49 @@ class TrainingSafetyConfig:
             raise ValueError("The response window must be a positive integer.")
 
 
-def assess_training_safety(history, baseline_nll, baseline_accuracy, policy):
+@dataclass(frozen=True)
+class ValidationSafetyConfig(TrainingSafetyConfig):
+    """Version 3 also measures completed greedy answers against their starting baseline."""
+
+    policy_version: ClassVar[int] = 3
+    version: int = 3
+    max_validation_cap_increase: float = 0.05
+    max_format_drop: float = 0.05
+
+    def __post_init__(self):
+        super().__post_init__()
+        for value in (self.max_validation_cap_increase, self.max_format_drop):
+            if not math.isfinite(value) or not 0 <= value <= 1:
+                raise ValueError("Validation limits must be finite fractions in [0, 1].")
+
+
+def validation_completion_rates(validation):
+    """Read counts and fractions from the common generated-validation summary."""
+    questions = validation["questions"]
+    caps = validation["token_limit_stops"]
+    compliance = validation["format_compliance"]
+    if type(questions) is not int or questions < 1:
+        raise ValueError("Validation needs a positive question count.")
+    if type(caps) is not int or not 0 <= caps <= questions:
+        raise ValueError("Validation cap counts must lie within the question count.")
+    if not math.isfinite(compliance) or not 0 <= compliance <= 1:
+        raise ValueError("Validation format compliance must be a finite fraction.")
+    return caps / questions, compliance
+
+
+def assess_training_safety(
+    history, baseline_nll, baseline_accuracy, policy, *, baseline_validation=None
+):
     """Engineering review thresholds relative to this run's starting checkpoint."""
     if not math.isfinite(baseline_nll) or baseline_nll <= 0:
         raise ValueError("A finite positive starting NLL is required.")
     if not math.isfinite(baseline_accuracy) or not 0 <= baseline_accuracy <= 1:
         raise ValueError("Starting strict accuracy must be a fraction in [0, 1].")
+    baseline_rates = None
+    if isinstance(policy, ValidationSafetyConfig):
+        if baseline_validation is None:
+            raise ValueError("Safety policy v3 requires the starting generated-validation summary.")
+        baseline_rates = validation_completion_rates(baseline_validation)
     flags = [flag for row in history for flag in row.get("response_limit_flags", [])]
     recent = flags[-policy.response_window :]
     reasons = []
@@ -82,6 +122,28 @@ def assess_training_safety(history, baseline_nll, baseline_accuracy, policy):
                         "limit": max(0.0, baseline_accuracy - policy.max_accuracy_drop),
                     }
                 )
+            if baseline_rates is not None:
+                cap_rate, format_rate = validation_completion_rates(validation)
+                if validation["questions"] != baseline_validation["questions"]:
+                    raise ValueError("Starting and current validation question counts differ.")
+                cap_limit = min(1.0, baseline_rates[0] + policy.max_validation_cap_increase)
+                format_limit = max(0.0, baseline_rates[1] - policy.max_format_drop)
+                if cap_rate > cap_limit + 1e-12:
+                    reasons.append(
+                        {
+                            "metric": "validation_cap_fraction",
+                            "observed": cap_rate,
+                            "limit": cap_limit,
+                        }
+                    )
+                if format_rate < format_limit - 1e-12:
+                    reasons.append(
+                        {
+                            "metric": "format_compliance",
+                            "observed": format_rate,
+                            "limit": format_limit,
+                        }
+                    )
     return {
         "pause": bool(reasons),
         "reasons": reasons,
@@ -90,6 +152,7 @@ def assess_training_safety(history, baseline_nll, baseline_accuracy, policy):
         "recent_capped": sum(recent),
         "baseline_nll": baseline_nll,
         "baseline_accuracy": baseline_accuracy,
+        **({"baseline_validation": baseline_validation} if baseline_rates is not None else {}),
         "safety_policy": asdict(policy),
     }
 
@@ -139,10 +202,15 @@ def restore_boundary_measurements(directory, history, snapshot, signature, polic
         history[-1][key] = value
 
 
-def accept_checkpoint(directory, snapshot, record, signature, policy):
+def accept_checkpoint(directory, snapshot, record, signature, policy, *, assessment=None):
     """Pin only a fully measured acceptable optimizer boundary."""
     if "generated_validation" not in record:
         raise ValueError("Complete generated validation before accepting a checkpoint.")
+    if isinstance(policy, ValidationSafetyConfig):
+        if assessment is None or assessment.get("safety_policy") != asdict(policy):
+            raise ValueError("Safety policy v3 needs a matching full-history assessment.")
+        if assessment["pause"]:
+            raise ValueError("A safety-paused checkpoint cannot become acceptable.")
     relative = Path(snapshot).resolve().relative_to(Path(directory).resolve())
     write_json(
         Path(directory) / "last_acceptable.json",
@@ -152,6 +220,7 @@ def accept_checkpoint(directory, snapshot, record, signature, policy):
             "snapshot": str(relative),
             "validation": record["generated_validation"],
             "validation_reference_nll": record["validation_reference_nll"],
+            **({"health": assessment} if assessment is not None else {}),
         },
     )
 

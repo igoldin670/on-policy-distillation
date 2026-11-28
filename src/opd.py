@@ -446,6 +446,7 @@ def training_health(
     *,
     safety_policy=None,
     baseline_accuracy=None,
+    baseline_validation=None,
 ):
     """Engineering alarms on observed responses, independent of test answers.
 
@@ -456,7 +457,11 @@ def training_health(
         from src.training_safety import assess_training_safety
 
         return assess_training_safety(
-            history, starting_validation_nll, baseline_accuracy, safety_policy
+            history,
+            starting_validation_nll,
+            baseline_accuracy,
+            safety_policy,
+            baseline_validation=baseline_validation,
         )
     flags = [flag for row in history for flag in row.get("response_limit_flags", [])]
     recent = flags[-config.cap_window_responses :]
@@ -572,6 +577,7 @@ def experiment_signature(
     code_hashes=None,
     *,
     model_profile=None,
+    student_responses_per_update=None,
 ):
     import hashlib
 
@@ -589,6 +595,8 @@ def experiment_signature(
     }
     if model_profile is not None:
         specification["model_profile"] = model_profile
+    if student_responses_per_update is not None:
+        specification["student_responses_per_update"] = student_responses_per_update
     return hashlib.sha256(
         json.dumps(specification, sort_keys=True, allow_nan=False).encode()
     ).hexdigest()
@@ -743,8 +751,10 @@ def truncate_uncommitted_trajectories(path, completed_steps):
     temporary.replace(path)
 
 
-def validate_trajectory_log(path, examples, completed_steps, accumulation_steps):
-    """Prove the audit log contains exactly one current-policy rollout per prompt."""
+def validate_trajectory_log(
+    path, examples, completed_steps, accumulation_steps, *, student_responses_per_update=None
+):
+    """Match each logged trajectory to its question, update, and recorded source."""
     path = Path(path)
     rows = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
     expected_examples = examples[: completed_steps * accumulation_steps]
@@ -768,6 +778,16 @@ def validate_trajectory_log(path, examples, completed_steps, accumulation_steps)
             or row.get("teacher_prompt_length") != len(row["teacher_prompt_token_ids"])
         ):
             raise ValueError("Rollout audit log changed or omitted the teacher context.")
+        if student_responses_per_update is not None:
+            reference = index % accumulation_steps >= student_responses_per_update
+            source = "reference" if reference else "student"
+            if row.get("sampling_source") != source:
+                raise ValueError("Rollout audit log changed the assigned response source.")
+            if reference and (
+                row["response_token_ids"] != example["input_ids"][example["prompt_length"] :]
+                or row["hit_token_limit"]
+            ):
+                raise ValueError("Rollout audit log changed a worked solution.")
     return len(rows)
 
 

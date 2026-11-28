@@ -12,3 +12,10 @@ preserved separately in its audited evidence directory.
 For rendered views with their original relative assets, open the pinned notebooks.
 [Original 03](https://github.com/igoldin670/on-policy-distillation/blob/34f5aa3af61f840c5edca550cfd4ff2ca2521ad7/notebooks/03_sft_cold_start.ipynb) ·
 [Original 04](https://github.com/igoldin670/on-policy-distillation/blob/34f5aa3af61f840c5edca550cfd4ff2ca2521ad7/notebooks/04_on_policy_distillation.ipynb)
+
+## Qwen3.8 pilot history
+
+[Notebook 04 before the mixed-pilot rewrite](04_qwen38_pilot_history.ipynb)
+preserves the code, execution counts, and original saved outputs. Relative
+Markdown links were adjusted for the archive location. The active Notebook 04
+summarizes the earlier Qwen3.8 experiments and provides the mixed-pilot entry point.
