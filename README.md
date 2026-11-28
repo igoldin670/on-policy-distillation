@@ -30,6 +30,8 @@ This is a small-scale adaptation of *On-policy Distillation of Language Models*
 recovery behavior, evaluation rules, and observed failures inspectable.
 [Read the paper](https://arxiv.org/html/2306.13649v3) · [Method-to-code review](PAPER_ALIGNMENT.md)
 
+**[Download the research case study (Word)](docs/on_policy_distillation_research_findings.docx)** for the experiment history, the repetition findings, and the planned Stable-OPD follow-up.
+
 ## Active experiment
 
 | Role | Pinned model |
