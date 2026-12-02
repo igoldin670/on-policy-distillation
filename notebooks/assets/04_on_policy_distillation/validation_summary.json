@@ -1,0 +1,142 @@
+{
+  "validation_date": "2026-11-04",
+  "status": "corrected_implementation_cpu_validated_staged_cuda_run_pending",
+  "unit_tests": {
+    "passed": 92,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "test_machinery": "Tiny random CPU models; saved data and checkpoint integrity tests."
+  },
+  "notebook02_replay": {
+    "execution_mode": "replay",
+    "fresh_model_inference": false,
+    "clean_kernel": true,
+    "code_cells_executed": 15,
+    "errors": 0,
+    "stderr_outputs": 0,
+    "rendered_figures": 4,
+    "html_export": "results/notebook02_qa/notebook02.html",
+    "replay_notebook": "results/notebook02_qa/notebook02_replay.ipynb",
+    "source_notebook_updated": false
+  },
+  "notebook03_inspection": {
+    "execution_mode": "inspect",
+    "clean_kernel": true,
+    "code_cells_executed": 11,
+    "errors": 0,
+    "stderr_outputs": 0,
+    "student_weights_loaded": false,
+    "real_student_training_performed": false,
+    "source_notebook_updated": false,
+    "html_export": "results/notebook03_qa/notebook03.html"
+  },
+  "notebook04_inspection": {
+    "execution_mode": "inspect",
+    "clean_kernel": true,
+    "code_cells_executed": 15,
+    "errors": 0,
+    "stderr_outputs": 0,
+    "real_student_weights_loaded": false,
+    "teacher_weights_loaded": false,
+    "real_qwen_training_performed": false,
+    "source_notebook_updated": true,
+    "html_export": "results/notebook04_qa/notebook04.html"
+  },
+  "series_presentation": {
+    "date": "2026-11-04",
+    "scope": "Offline validation. No notebook model execution or live browser layout check.",
+    "notebooks": [
+      {
+        "notebook": "01_reverse_kl_demo.ipynb",
+        "schema_and_syntax": "passed",
+        "guidance_comments": "passed",
+        "relative_links": "passed",
+        "html_export": "passed",
+        "equations": 1,
+        "equation_rendering": "passed"
+      },
+      {
+        "notebook": "02_baseline_evaluation.ipynb",
+        "schema_and_syntax": "passed",
+        "guidance_comments": "passed",
+        "relative_links": "passed",
+        "html_export": "passed",
+        "equations": 46,
+        "equation_rendering": "passed"
+      },
+      {
+        "notebook": "03_sft_cold_start.ipynb",
+        "schema_and_syntax": "passed",
+        "guidance_comments": "passed",
+        "relative_links": "passed",
+        "html_export": "passed",
+        "equations": 4,
+        "equation_rendering": "passed"
+      },
+      {
+        "notebook": "04_on_policy_distillation.ipynb",
+        "schema_and_syntax": "passed",
+        "guidance_comments": "passed",
+        "relative_links": "passed",
+        "html_export": "passed",
+        "equations": 21,
+        "equation_rendering": "passed"
+      }
+    ],
+    "image_files_checked": 30,
+    "katex_version": "0.16.22"
+  },
+  "recovered_student_cpu": {
+    "date": "2026-11-04",
+    "execution": "recovered_trained_student_cpu_load_and_short_forward",
+    "device": "cpu",
+    "model_weights_verified_against_report": true,
+    "tokenizer_text_probes": 676,
+    "logits_shape": [
+      1,
+      16,
+      151936
+    ],
+    "all_logits_finite": true,
+    "elapsed_model_load_and_forward_seconds": 1.7891809760003525,
+    "cuda_execution_performed": false,
+    "training_performed": false,
+    "task_accuracy_evaluated": false
+  },
+  "observed_legacy_run": {
+    "downloaded_updates": 52,
+    "downloaded_trajectories": 416,
+    "console_last_update": 61,
+    "cap_stops_updates_24_through_52": 232,
+    "teacher_probe_cases": 1,
+    "teacher_probe_user_run_cuda": true
+  },
+  "limits": [
+    "Corrected Qwen GPU training and measured accuracy improvement remain pending.",
+    "Live browser preview was declined; desktop/mobile GitHub layout unverified.",
+    "Local CPU PyTorch 2.10 differs from recorded Colab PyTorch 2.11."
+  ],
+  "local_environment": {
+    "python": "3.14.7",
+    "torch": "2.10.0+cpu",
+    "transformers": "4.57.6",
+    "quickjs": "1.19.4",
+    "katex": "0.16.22"
+  },
+  "regression_scenarios": [
+    "Separate model prompt offsets with identical response IDs",
+    "Actual teacher-alignment notebook cell with random CPU models",
+    "Actual 32-of-128 pilot boundary with random CPU models",
+    "Paused/resumed weights, RNG, schedule and rollouts equal uninterrupted CPU run",
+    "Early cap-rate pause saves a nonperiodic recovery boundary",
+    "Teacher EOS recognized by actual Transformers generation",
+    "Atomic JSON and concurrent/interrupted checksummed ZIP packaging"
+  ],
+  "pinned_teacher_context_check": {
+    "nonthinking_assistant_suffix_verified": true,
+    "template_sha256": "a55ee1b1660128b7098723e0abcd92caa0788061051c62d51cbe87d9cf1974d8",
+    "teacher_weights_loaded": false,
+    "tokenizer_revision": "9216db5781bf21249d130ec9da846c4624c16137"
+  }
+}

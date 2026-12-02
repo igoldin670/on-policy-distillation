@@ -1,9 +1,11 @@
 # Python environments and caches
 .venv/
+.venv-*/
 venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.ruff_cache/
 
 # Notebook checkpoints and editor settings
 .ipynb_checkpoints/
@@ -21,9 +23,13 @@ checkpoints/
 *.safetensors
 *.pt
 *.pth
+*.zip
 results/*
 !results/.gitkeep
 
 # Operating-system files
 .DS_Store
 Thumbs.db
+
+# User-transferred input archives and extracted checkpoints
+artifacts/

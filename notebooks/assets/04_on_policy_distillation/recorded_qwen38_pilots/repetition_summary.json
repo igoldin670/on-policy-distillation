@@ -1,0 +1,31 @@
+{
+  "scope": "Actual frozen-model forward scoring on six selected failure cases. Correlated fixed-prefix measurements.",
+  "runtime": {
+    "compute_dtype": "bfloat16",
+    "torch": "2.10.0+cu128",
+    "transformers": "5.3.0",
+    "gpu_names": [
+      "NVIDIA A100-SXM4-80GB"
+    ]
+  },
+  "questions": 6,
+  "recorded_trajectories": 18,
+  "measurement_rows": 696,
+  "source_code_bundle_sha256": "edea2d7c96b88438399ecd3edd369058a13e3ae313b5ecbab19f9dc4377ead28",
+  "report_archive_sha256": "d773cee300ccb4bdbe6dc01ecf3b7838e96409004616e248e83f11fc58ad2b58",
+  "temperatures": {
+    "0.1": {
+      "unique_repeat_span_positions": 48,
+      "teacher_top_token_matches_observed": 37,
+      "loss_favors_raising_observed_logit_relative_to_sft": 37,
+      "mean_teacher_entropy_nats": 0.022806632725062104
+    },
+    "1.0": {
+      "unique_repeat_span_positions": 48,
+      "teacher_top_token_matches_observed": 37,
+      "loss_favors_raising_observed_logit_relative_to_sft": 29,
+      "mean_teacher_entropy_nats": 0.5252305252276225
+    }
+  },
+  "final_mapper_repeat_rows_exactly_reproduced": true
+}

@@ -1,0 +1,376 @@
+{
+  "run_id": "gkd_qwen38_20261117T165605246021Z",
+  "scope": "Actual user-run Colab A100 pilot measurements, reduced to safety replay fields.",
+  "source_report_inventory_sha256": "1a34a061590b3dd7caa266c7dc56a210c1268ca1e16ab44923886c54bb9e6fdb",
+  "baseline": {
+    "validation": {
+      "strict": {
+        "number_of_examples": 64,
+        "number_correct": 17,
+        "number_parsed": 56,
+        "accuracy": 0.265625,
+        "parse_rate": 0.875
+      },
+      "prose": {
+        "number_of_examples": 64,
+        "number_correct": 17,
+        "number_parsed": 55,
+        "accuracy": 0.265625,
+        "parse_rate": 0.859375,
+        "checker_version": "clear_final_numeric_answer_v2",
+        "status": "exploratory_post_hoc",
+        "number_token_limit_stops": 8
+      }
+    },
+    "reference_nll": 0.7754678618893484
+  },
+  "pilots": {
+    "pilot_lr_1e-06": [
+      {
+        "step": 1,
+        "response_limit_flags": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          true,
+          false
+        ]
+      },
+      {
+        "step": 2,
+        "response_limit_flags": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
+      },
+      {
+        "step": 3,
+        "response_limit_flags": [
+          false,
+          true,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
+      },
+      {
+        "step": 4,
+        "response_limit_flags": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
+      },
+      {
+        "step": 5,
+        "response_limit_flags": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
+      },
+      {
+        "step": 6,
+        "response_limit_flags": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
+      },
+      {
+        "step": 7,
+        "response_limit_flags": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          true,
+          false
+        ]
+      },
+      {
+        "step": 8,
+        "response_limit_flags": [
+          true,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "validation_reference_nll": 0.7749070578923951,
+        "generated_validation": {
+          "stage": "on_policy",
+          "split": "validation",
+          "questions": 64,
+          "strict_accuracy": 0.25,
+          "format_compliance": 0.84375,
+          "prose_numeric_accuracy": 0.234375,
+          "prose_parse_rate": 0.796875,
+          "token_limit_stops": 10
+        }
+      },
+      {
+        "step": 9,
+        "response_limit_flags": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
+      },
+      {
+        "step": 10,
+        "response_limit_flags": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          true,
+          false
+        ]
+      },
+      {
+        "step": 11,
+        "response_limit_flags": [
+          false,
+          true,
+          false,
+          false,
+          false,
+          false,
+          true,
+          false
+        ]
+      },
+      {
+        "step": 12,
+        "response_limit_flags": [
+          false,
+          false,
+          true,
+          false,
+          false,
+          true,
+          false,
+          false
+        ]
+      },
+      {
+        "step": 13,
+        "response_limit_flags": [
+          false,
+          false,
+          false,
+          true,
+          false,
+          false,
+          false,
+          false
+        ]
+      },
+      {
+        "step": 14,
+        "response_limit_flags": [
+          true,
+          true,
+          true,
+          false,
+          true,
+          false,
+          false,
+          false
+        ],
+        "validation_reference_nll": 0.7823727074349568,
+        "generated_validation": {
+          "stage": "on_policy",
+          "split": "validation",
+          "questions": 64,
+          "strict_accuracy": 0.28125,
+          "format_compliance": 0.671875,
+          "prose_numeric_accuracy": 0.25,
+          "prose_parse_rate": 0.625,
+          "token_limit_stops": 21
+        }
+      }
+    ],
+    "pilot_lr_5e-06": [
+      {
+        "step": 1,
+        "response_limit_flags": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          true,
+          false
+        ]
+      },
+      {
+        "step": 2,
+        "response_limit_flags": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
+      },
+      {
+        "step": 3,
+        "response_limit_flags": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          true,
+          false
+        ]
+      },
+      {
+        "step": 4,
+        "response_limit_flags": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
+      },
+      {
+        "step": 5,
+        "response_limit_flags": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
+      },
+      {
+        "step": 6,
+        "response_limit_flags": [
+          false,
+          false,
+          false,
+          false,
+          true,
+          true,
+          false,
+          true
+        ]
+      },
+      {
+        "step": 7,
+        "response_limit_flags": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          true,
+          false
+        ]
+      },
+      {
+        "step": 8,
+        "response_limit_flags": [
+          true,
+          true,
+          false,
+          false,
+          false,
+          false,
+          true,
+          false
+        ],
+        "validation_reference_nll": 0.8032806005902164,
+        "generated_validation": {
+          "stage": "on_policy",
+          "split": "validation",
+          "questions": 64,
+          "strict_accuracy": 0.25,
+          "format_compliance": 0.53125,
+          "prose_numeric_accuracy": 0.234375,
+          "prose_parse_rate": 0.5,
+          "token_limit_stops": 30
+        }
+      },
+      {
+        "step": 9,
+        "response_limit_flags": [
+          false,
+          false,
+          true,
+          true,
+          true,
+          false,
+          false,
+          false
+        ],
+        "validation_reference_nll": 0.8195700481190945,
+        "generated_validation": {
+          "stage": "on_policy",
+          "split": "validation",
+          "questions": 64,
+          "strict_accuracy": 0.15625,
+          "format_compliance": 0.34375,
+          "prose_numeric_accuracy": 0.15625,
+          "prose_parse_rate": 0.34375,
+          "token_limit_stops": 42
+        }
+      }
+    ]
+  }
+}

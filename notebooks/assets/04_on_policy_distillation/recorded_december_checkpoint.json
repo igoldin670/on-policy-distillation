@@ -1,0 +1,502 @@
+{
+  "evidence_cutoff": "2026-12-01",
+  "validation_split": "GSM8K training split, fixed 64 validation questions for the Qwen3.8 profile",
+  "training_seed": 42,
+  "historical_baseline_32": {
+    "strict": {
+      "number_of_examples": 32,
+      "number_correct": 0,
+      "number_parsed": 0,
+      "accuracy": 0.0,
+      "parse_rate": 0.0
+    },
+    "prose": {
+      "number_of_examples": 32,
+      "number_correct": 17,
+      "number_parsed": 28,
+      "accuracy": 0.53125,
+      "parse_rate": 0.875,
+      "checker_version": "clear_final_numeric_answer_v2",
+      "status": "exploratory_post_hoc",
+      "number_token_limit_stops": 2
+    }
+  },
+  "historical_eos_trial": [
+    {
+      "arm": "raw_token",
+      "updates": 18,
+      "questions": 64,
+      "strict_matches": 1,
+      "formatted": 1,
+      "prose_numeric_matches": 0,
+      "capped": 53
+    },
+    {
+      "arm": "semantic_stop",
+      "updates": 32,
+      "questions": 64,
+      "strict_matches": 23,
+      "formatted": 34,
+      "prose_numeric_matches": 21,
+      "capped": 4
+    }
+  ],
+  "supervised": {
+    "source": {
+      "archive": "qwen38_03_report.zip",
+      "archive_sha256": "ae3ebda136c3272ec9bd618fc85c6c68e50ed9ae78abada2971fd1ae38a747ff",
+      "verified_files": 43
+    },
+    "updates": 32,
+    "before": {
+      "questions": 64,
+      "strict_matches": 9,
+      "formatted": 50,
+      "prose_numeric_matches": 9,
+      "capped": 0
+    },
+    "after": {
+      "questions": 64,
+      "strict_matches": 17,
+      "formatted": 56,
+      "prose_numeric_matches": 17,
+      "capped": 8
+    }
+  },
+  "historical_teacher": {
+    "source": {
+      "archive": "report_stage_20261117T190758314557Z.zip",
+      "archive_sha256": "9929d7e7111a8f09900505f6550f1de2750258f8db391b25f6719888e0a26c55",
+      "verified_files": 108
+    },
+    "hardware": "Colab A100 80 GB",
+    "result": {
+      "questions": 64,
+      "strict_matches": 55,
+      "formatted": 58,
+      "prose_numeric_matches": 45,
+      "capped": 6
+    },
+    "starting_student": {
+      "questions": 64,
+      "strict_matches": 17,
+      "formatted": 56,
+      "prose_numeric_matches": 17,
+      "capped": 8
+    },
+    "prompt_token_ids_match_current_benchmark": true
+  },
+  "colab_learning_rate_pilots": [
+    {
+      "learning_rate": 1e-06,
+      "updates": 14,
+      "questions": 64,
+      "strict_matches": 18,
+      "formatted": 43,
+      "prose_numeric_matches": 16,
+      "capped": 21
+    },
+    {
+      "learning_rate": 5e-06,
+      "updates": 9,
+      "questions": 64,
+      "strict_matches": 10,
+      "formatted": 22,
+      "prose_numeric_matches": 10,
+      "capped": 42
+    }
+  ],
+  "mixed_prefix": {
+    "source": {
+      "archive": "report_stage_20261128T160013083751Z.zip",
+      "archive_sha256": "c485aa83dd83342d9b867c69b418da05329cb9de50f9aef2a758370cd171e659",
+      "verified_files": 91
+    },
+    "validation": [
+      {
+        "update": 0,
+        "questions": 64,
+        "strict_matches": 17,
+        "formatted": 56,
+        "prose_numeric_matches": 17,
+        "capped": 8,
+        "newly_capped": 0
+      },
+      {
+        "update": 4,
+        "questions": 64,
+        "strict_matches": 18,
+        "formatted": 56,
+        "prose_numeric_matches": 18,
+        "capped": 8,
+        "newly_capped": 2
+      },
+      {
+        "update": 8,
+        "questions": 64,
+        "strict_matches": 14,
+        "formatted": 53,
+        "prose_numeric_matches": 14,
+        "capped": 11,
+        "newly_capped": 4
+      },
+      {
+        "update": 12,
+        "questions": 64,
+        "strict_matches": 18,
+        "formatted": 43,
+        "prose_numeric_matches": 17,
+        "capped": 21,
+        "newly_capped": 14
+      }
+    ],
+    "status": "quality_paused"
+  },
+  "stable_opd_pilots": [
+    {
+      "label": "Different-question supervision",
+      "source": {
+        "archive": "report_stage_20261201T141953786479Z.zip",
+        "archive_sha256": "7a87f0af3d832515d384cd7ade51e4dc09aa6680a90c4d7a6e308701338393cb",
+        "verified_files": 81
+      },
+      "validation": [
+        {
+          "update": 4,
+          "questions": 64,
+          "strict_matches": 17,
+          "formatted": 57,
+          "prose_numeric_matches": 17,
+          "capped": 7,
+          "newly_capped": 1,
+          "reference_nll": 0.7749459113302127
+        },
+        {
+          "update": 8,
+          "questions": 64,
+          "strict_matches": 17,
+          "formatted": 54,
+          "prose_numeric_matches": 17,
+          "capped": 10,
+          "newly_capped": 4,
+          "reference_nll": 0.7741280640411773
+        }
+      ],
+      "training_records": 64,
+      "sampled_responses": 32,
+      "sampled_caps": 3,
+      "applied_learning_rates": [
+        0.0,
+        7.692307692307692e-08,
+        1.5384615384615385e-07,
+        2.3076923076923078e-07,
+        3.076923076923077e-07,
+        3.8461538461538463e-07,
+        4.6153846153846156e-07,
+        5.384615384615384e-07
+      ],
+      "status": "review_required"
+    },
+    {
+      "label": "Same-question supervision",
+      "source": {
+        "archive": "report_stage_20261201T150543427733Z.zip",
+        "archive_sha256": "a341cba64711c3e6298aff0ba6fc009ba5963041834737f2585eee9510508a9d",
+        "verified_files": 81
+      },
+      "validation": [
+        {
+          "update": 4,
+          "questions": 64,
+          "strict_matches": 17,
+          "formatted": 56,
+          "prose_numeric_matches": 17,
+          "capped": 8,
+          "newly_capped": 2,
+          "reference_nll": 0.7740997920631434
+        },
+        {
+          "update": 8,
+          "questions": 64,
+          "strict_matches": 18,
+          "formatted": 56,
+          "prose_numeric_matches": 17,
+          "capped": 8,
+          "newly_capped": 3,
+          "reference_nll": 0.7714919828514296
+        }
+      ],
+      "training_records": 64,
+      "sampled_responses": 32,
+      "sampled_caps": 4,
+      "applied_learning_rates": [
+        0.0,
+        7.692307692307692e-08,
+        1.5384615384615385e-07,
+        2.3076923076923078e-07,
+        3.076923076923077e-07,
+        3.8461538461538463e-07,
+        4.6153846153846156e-07,
+        5.384615384615384e-07
+      ],
+      "status": "review_required"
+    },
+    {
+      "label": "Stronger reference penalty",
+      "source": {
+        "archive": "report_stage_20261201T153354862720Z.zip",
+        "archive_sha256": "c568764f43b07c6160f532f1d17dd02db9f52286778e613d92dfff20fe60aff3",
+        "verified_files": 81
+      },
+      "validation": [
+        {
+          "update": 4,
+          "questions": 64,
+          "strict_matches": 17,
+          "formatted": 57,
+          "prose_numeric_matches": 17,
+          "capped": 7,
+          "newly_capped": 1,
+          "reference_nll": 0.7742265736291168
+        },
+        {
+          "update": 8,
+          "questions": 64,
+          "strict_matches": 17,
+          "formatted": 55,
+          "prose_numeric_matches": 16,
+          "capped": 9,
+          "newly_capped": 3,
+          "reference_nll": 0.7714835554541901
+        }
+      ],
+      "training_records": 64,
+      "sampled_responses": 32,
+      "sampled_caps": 2,
+      "applied_learning_rates": [
+        0.0,
+        7.692307692307692e-08,
+        1.5384615384615385e-07,
+        2.3076923076923078e-07,
+        3.076923076923077e-07,
+        3.8461538461538463e-07,
+        4.6153846153846156e-07,
+        5.384615384615384e-07
+      ],
+      "status": "review_required"
+    },
+    {
+      "label": "Smaller learning rate",
+      "source": {
+        "archive": "report_stage_20261201T160050726274Z.zip",
+        "archive_sha256": "c81c00a583214ce2a7042a2bad9a0d9e8c857c8b60d53caf9c74537bdb3549dc",
+        "verified_files": 81
+      },
+      "validation": [
+        {
+          "update": 4,
+          "questions": 64,
+          "strict_matches": 17,
+          "formatted": 55,
+          "prose_numeric_matches": 17,
+          "capped": 9,
+          "newly_capped": 1,
+          "reference_nll": 0.7751763687840337
+        },
+        {
+          "update": 8,
+          "questions": 64,
+          "strict_matches": 17,
+          "formatted": 55,
+          "prose_numeric_matches": 17,
+          "capped": 9,
+          "newly_capped": 2,
+          "reference_nll": 0.774827209913093
+        }
+      ],
+      "training_records": 64,
+      "sampled_responses": 32,
+      "sampled_caps": 3,
+      "applied_learning_rates": [
+        0.0,
+        7.692307692307693e-09,
+        1.5384615384615385e-08,
+        2.3076923076923076e-08,
+        3.076923076923077e-08,
+        3.846153846153846e-08,
+        4.615384615384615e-08,
+        5.384615384615384e-08
+      ],
+      "status": "review_required"
+    },
+    {
+      "label": "Four recovery examples",
+      "source": {
+        "archive": "report_stage_20261201T185907588414Z.zip",
+        "archive_sha256": "150385c39af5474a482493cd77ac46b30e487f23475a8a907ae4f0b47005b753",
+        "verified_files": 82
+      },
+      "validation": [
+        {
+          "update": 4,
+          "questions": 64,
+          "strict_matches": 16,
+          "formatted": 55,
+          "prose_numeric_matches": 16,
+          "capped": 9,
+          "newly_capped": 3,
+          "reference_nll": 0.7740730589724173
+        },
+        {
+          "update": 8,
+          "questions": 64,
+          "strict_matches": 17,
+          "formatted": 55,
+          "prose_numeric_matches": 17,
+          "capped": 9,
+          "newly_capped": 3,
+          "reference_nll": 0.7724711699780449
+        }
+      ],
+      "training_records": 64,
+      "sampled_responses": 32,
+      "sampled_caps": 1,
+      "applied_learning_rates": [
+        0.0,
+        7.692307692307692e-08,
+        1.5384615384615385e-07,
+        2.3076923076923078e-07,
+        3.076923076923077e-07,
+        3.8461538461538463e-07,
+        4.6153846153846156e-07,
+        5.384615384615384e-07
+      ],
+      "status": "review_required"
+    },
+    {
+      "label": "Eight recovery examples",
+      "source": {
+        "archive": "report_stage_20261201T193427893636Z.zip",
+        "archive_sha256": "886d11c42b779fc5e71288d9a29c30fca3ba0d48d7ac5325871d151b0b4f1c22",
+        "verified_files": 82
+      },
+      "validation": [
+        {
+          "update": 4,
+          "questions": 64,
+          "strict_matches": 17,
+          "formatted": 55,
+          "prose_numeric_matches": 17,
+          "capped": 9,
+          "newly_capped": 3,
+          "reference_nll": 0.7743284819096001
+        },
+        {
+          "update": 8,
+          "questions": 64,
+          "strict_matches": 17,
+          "formatted": 54,
+          "prose_numeric_matches": 16,
+          "capped": 10,
+          "newly_capped": 5,
+          "reference_nll": 0.7727290676480782
+        }
+      ],
+      "training_records": 64,
+      "sampled_responses": 32,
+      "sampled_caps": 2,
+      "applied_learning_rates": [
+        0.0,
+        7.692307692307692e-08,
+        1.5384615384615385e-07,
+        2.3076923076923078e-07,
+        3.076923076923077e-07,
+        3.8461538461538463e-07,
+        4.6153846153846156e-07,
+        5.384615384615384e-07
+      ],
+      "status": "review_required",
+      "strict_changes_from_start": {
+        "new_correct": 2,
+        "lost_correct": 2
+      }
+    }
+  ],
+  "fixed_prefix_probe": {
+    "source": {
+      "archive": "report.zip",
+      "archive_sha256": "478fdc25f5473f2827e730ea7601407bc04e0fd88941729d5f54ca10cdb4a5fc",
+      "verified_files": 35
+    },
+    "positions_by_checkpoint": {
+      "sft03": 80,
+      "stable_step4": 80,
+      "stable_step8": 80
+    }
+  },
+  "correction_probe": {
+    "source_sha256": "869a7a7d1697890e98b4d96225398cc2dceba2760e850c221cf995774a6e17e6",
+    "results": [
+      {
+        "checkpoint": "sft",
+        "mean_nll": 1.3778324723243713,
+        "correct": 0,
+        "capped": 3
+      },
+      {
+        "checkpoint": "recovery_update_8",
+        "mean_nll": 1.2933599948883057,
+        "correct": 0,
+        "capped": 3
+      }
+    ]
+  },
+  "precision_probe": {
+    "source_sha256": "fefe0f2d828a71fc6e6e8b24676c306e3d5aeb3f1bd45d4392a0420da7bb59a0",
+    "results": [
+      {
+        "checkpoint": "sft",
+        "precision": "bf16",
+        "questions": 5,
+        "strict_matches": 1,
+        "formatted": 5,
+        "prose_numeric_matches": 1,
+        "capped": 0
+      },
+      {
+        "checkpoint": "sft",
+        "precision": "fp32",
+        "questions": 5,
+        "strict_matches": 1,
+        "formatted": 3,
+        "prose_numeric_matches": 1,
+        "capped": 2
+      },
+      {
+        "checkpoint": "wider_recovery_update_8",
+        "precision": "bf16",
+        "questions": 5,
+        "strict_matches": 0,
+        "formatted": 0,
+        "prose_numeric_matches": 0,
+        "capped": 5
+      },
+      {
+        "checkpoint": "wider_recovery_update_8",
+        "precision": "fp32",
+        "questions": 5,
+        "strict_matches": 1,
+        "formatted": 2,
+        "prose_numeric_matches": 1,
+        "capped": 3
+      }
+    ]
+  },
+  "accepted_checkpoint": "Notebook 03 supervised starting student",
+  "opd_held_out_test_evaluated": false,
+  "model_profile": {
+    "student": "Qwen/Qwen3.5-0.8B-Base",
+    "teacher": "Qwen/Qwen3.8-27B"
+  },
+  "verification_scope": "Local replay checked artifact hashes, answer parsing, rollout alignment, and saved prompt token IDs. GPU losses and precision probe generations come from saved runs."
+}

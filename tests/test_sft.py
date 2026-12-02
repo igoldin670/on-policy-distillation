@@ -4,7 +4,6 @@ import copy
 import io
 import json
 import tempfile
-import time
 import unittest
 import zipfile
 from contextlib import redirect_stdout
@@ -17,9 +16,7 @@ try:
     from tokenizers.models import WordLevel
     from transformers import PreTrainedTokenizerFast, Qwen3Config, Qwen3ForCausalLM
 except ImportError as error:
-    raise unittest.SkipTest(
-        "SFT CPU tests need PyTorch and requirements-generation.txt"
-    ) from error
+    raise unittest.SkipTest("SFT CPU tests need PyTorch and requirements-generation.txt") from error
 
 from src.sft import (
     SFTConfig,
@@ -39,7 +36,6 @@ from src.sft import (
     verify_checkpoint,
     verify_report,
     verify_tokenizer_roundtrip,
-    write_json,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -137,13 +133,9 @@ class SFTDataTests(unittest.TestCase):
             "prompt_template": "{question}\n",
             "examples": [{"question": "held out"}],
         }
-        config = SFTConfig(
-            train_examples=5, validation_examples=5, max_sequence_length=100
-        )
+        config = SFTConfig(train_examples=5, validation_examples=5, max_sequence_length=100)
         splits = prepare_splits(dataset, CharacterTokenizer(), protocol, config)
-        self.assertEqual(
-            splits, prepare_splits(dataset, CharacterTokenizer(), protocol, config)
-        )
+        self.assertEqual(splits, prepare_splits(dataset, CharacterTokenizer(), protocol, config))
         train = {normalize_question(e["question"]) for e in splits["train"]}
         validation = {normalize_question(e["question"]) for e in splits["validation"]}
         self.assertFalse(train & validation)
@@ -154,9 +146,7 @@ class SFTDataTests(unittest.TestCase):
                 dataset,
                 CharacterTokenizer(),
                 protocol,
-                SFTConfig(
-                    train_examples=20, validation_examples=1, max_sequence_length=100
-                ),
+                SFTConfig(train_examples=20, validation_examples=1, max_sequence_length=100),
             )
 
     def test_padding_does_not_mask_real_end_tokens(self):
@@ -168,66 +158,21 @@ class SFTDataTests(unittest.TestCase):
 
 class SFTTensorTests(unittest.TestCase):
     def test_actual_notebook_loop_runs_on_cpu_with_a_tiny_model(self):
-        # Execute the actual notebook loop. Only CUDA housekeeping is mocked;
-        # the forward/backward passes, optimizer, scheduler, and validation run.
-        import math
+        from safetensors.torch import load_file
+        from test_opd import StagedTrainingTests, tiny_config
 
-        from transformers import get_linear_schedule_with_warmup
-
-        notebook = json.loads((ROOT / "notebooks/03_sft_cold_start.ipynb").read_text())
-        source = next(
-            "".join(c["source"])
-            for c in notebook["cells"]
-            if c["id"] == "sft-train-loop"
-        )
-        model = tiny_model()
-        model.gradient_checkpointing_enable(
-            gradient_checkpointing_kwargs={"use_reentrant": False}
-        )
-        original = {name: p.detach().clone() for name, p in model.named_parameters()}
-        examples = [sample(), sample((2, 3, 4, 5, 1)), sample((2, 6, 1), 1)]
-        with tempfile.TemporaryDirectory() as folder:
-            namespace = {
-                "MODE": "train",
-                "torch": torch,
-                "math": math,
-                "time": time,
-                "config": SFTConfig(
-                    train_examples=3,
-                    validation_examples=1,
-                    accumulation_steps=2,
-                    learning_rate=1e-3,
-                ),
-                "student": model,
-                "device": "cpu",
-                "compute_dtype": None,
-                "train_examples": examples,
-                "validation_examples": examples[:1],
-                "tokenizer": CharacterTokenizer(),
-                "run_directory": Path(folder),
-                "history": [],
-                "backward_group": backward_group,
-                "training_groups": training_groups,
-                "validation_loss": validation_loss,
-                "get_linear_schedule_with_warmup": get_linear_schedule_with_warmup,
-                "write_json": write_json,
-            }
-            namespace["tokenizer"].pad_token_id = 1
-            with (
-                patch("torch.cuda.synchronize"),
-                patch("torch.cuda.empty_cache"),
-                redirect_stdout(io.StringIO()),
-            ):
-                exec(compile(source, "notebook03_training_cell", "exec"), namespace)
-            self.assertEqual(namespace["step"], 2)
-            self.assertEqual(
-                len(json.loads((Path(folder) / "training_history.json").read_text())), 2
+        with tempfile.TemporaryDirectory() as folder, redirect_stdout(io.StringIO()):
+            directory = Path(folder)
+            namespace = StagedTrainingTests().namespace(
+                directory, tiny_config(train_examples=3, accumulation_steps=2)
             )
+            before = load_file(directory / "initial/model.safetensors")
+            result = namespace["train_arm"]("sft_control")
+            after = load_file(directory / "checkpoints/sft_control/model.safetensors")
+            self.assertEqual(result["completed_steps"], 2)
+            self.assertEqual(len(result["history"]), 2)
             self.assertTrue(
-                any(
-                    not torch.equal(p, original[name])
-                    for name, p in model.named_parameters()
-                )
+                any(not torch.equal(value, after[name]) for name, value in before.items())
             )
 
     def test_generation_uses_only_prompt_not_reference_solution(self):
@@ -300,15 +245,11 @@ class SFTTensorTests(unittest.TestCase):
         loss_sum, count = response_loss_sum(combined, collate_examples(examples, 1))
         (loss_sum / count).backward()
         self.assertEqual(metrics["response_tokens"], count)
-        for left, right in zip(
-            accumulated.parameters(), combined.parameters(), strict=True
-        ):
+        for left, right in zip(accumulated.parameters(), combined.parameters(), strict=True):
             self.assertTrue(torch.allclose(left.grad, right.grad, atol=2e-6, rtol=2e-4))
 
     def test_partial_group_and_optimizer_update(self):
-        config = SFTConfig(
-            train_examples=3, validation_examples=1, accumulation_steps=2
-        )
+        config = SFTConfig(train_examples=3, validation_examples=1, accumulation_steps=2)
         examples = [sample(), sample((2, 4, 1), 1), sample((2, 5, 1), 1)]
         groups = list(training_groups(examples, config, 0))
         self.assertEqual([len(group) for group in groups], [2, 1])
@@ -320,17 +261,12 @@ class SFTTensorTests(unittest.TestCase):
             optimizer.zero_grad(set_to_none=True)
             metrics = backward_group(model, group, 1, "cpu", None, scaler)
             self.assertGreater(metrics["loss"], 0)
-            norm = torch.nn.utils.clip_grad_norm_(
-                model.parameters(), 1.0, error_if_nonfinite=True
-            )
+            norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=True)
             self.assertTrue(torch.isfinite(norm))
             scaler.step(optimizer)
             scaler.update()
         self.assertTrue(
-            any(
-                not torch.equal(p, original[name])
-                for name, p in model.named_parameters()
-            )
+            any(not torch.equal(p, original[name]) for name, p in model.named_parameters())
         )
         score = validation_loss(model, examples, 1, "cpu", None)
         self.assertGreater(score, 0)
@@ -343,9 +279,7 @@ class SFTTensorTests(unittest.TestCase):
     def test_tokenizer_encoding_mismatch_is_not_hidden_by_identical_vocabulary(self):
         from tokenizers.pre_tokenizers import Whitespace
 
-        backend = Tokenizer(
-            WordLevel({"<unk>": 0, "hi": 1, "there": 2}, unk_token="<unk>")
-        )
+        backend = Tokenizer(WordLevel({"<unk>": 0, "hi": 1, "there": 2}, unk_token="<unk>"))
         original = PreTrainedTokenizerFast(tokenizer_object=backend, unk_token="<unk>")
         restored = copy.deepcopy(original)
         restored.backend_tokenizer.pre_tokenizer = Whitespace()
@@ -357,9 +291,7 @@ class SFTTensorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)
             for model_type in ("qwen3", "mistral"):
-                (path / "config.json").write_text(
-                    json.dumps({"model_type": model_type})
-                )
+                (path / "config.json").write_text(json.dumps({"model_type": model_type}))
                 with patch("transformers.AutoTokenizer.from_pretrained") as loader:
                     load_checkpoint_tokenizer(path)
                 self.assertEqual(
@@ -368,9 +300,7 @@ class SFTTensorTests(unittest.TestCase):
                 )
 
     def test_checkpoint_reload_and_tamper_detection(self):
-        backend = Tokenizer(
-            WordLevel({"<unk>": 0, "<eos>": 1, "hi": 2}, unk_token="<unk>")
-        )
+        backend = Tokenizer(WordLevel({"<unk>": 0, "<eos>": 1, "hi": 2}, unk_token="<unk>"))
         tokenizer = PreTrainedTokenizerFast(
             tokenizer_object=backend,
             unk_token="<unk>",
@@ -381,9 +311,7 @@ class SFTTensorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             checkpoint = Path(folder) / "checkpoint"
             save_checkpoint(model, tokenizer, checkpoint)
-            self.assertTrue(
-                verify_checkpoint(model, tokenizer, checkpoint, [2, 2, 1], "cpu", None)
-            )
+            self.assertTrue(verify_checkpoint(model, tokenizer, checkpoint, [2, 2, 1], "cpu", None))
             with self.assertRaises(FileExistsError):
                 save_checkpoint(model, tokenizer, checkpoint)
             (checkpoint / "config.json").write_text("{}")
@@ -418,6 +346,55 @@ class SFTTensorTests(unittest.TestCase):
             (restored / "training_history.json").write_text("[1]")
             with self.assertRaisesRegex(ValueError, "checksum mismatch"):
                 verify_report(restored)
+
+    def test_interrupted_report_write_can_retry_without_partial_publication(self):
+        from src import sft
+
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            arguments = (
+                ROOT,
+                directory,
+                SFTConfig(),
+                {"student_model_id": "random-test", "student_revision": "none"},
+                {"train": [], "validation": []},
+                [],
+                {},
+                {"kind": "unit_test_only"},
+                True,
+            )
+            with patch.object(sft, "copy_experiment_source", side_effect=OSError("interrupted")):
+                with self.assertRaisesRegex(OSError, "interrupted"):
+                    save_report(*arguments)
+            self.assertFalse((directory / "report").exists())
+            self.assertFalse((directory / "report.zip").exists())
+            save_report(*arguments)
+            self.assertEqual(verify_report(directory / "report")["status"], "completed")
+
+    def test_interrupted_report_packaging_preserves_verified_folder(self):
+        from src import sft
+        from src.utils import verified_zip
+
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            with patch.object(sft, "verified_zip", side_effect=OSError("interrupted ZIP")):
+                with self.assertRaisesRegex(OSError, "interrupted ZIP"):
+                    save_report(
+                        ROOT,
+                        directory,
+                        SFTConfig(),
+                        {"student_model_id": "random-test", "student_revision": "none"},
+                        {"train": [], "validation": []},
+                        [],
+                        {},
+                        {"kind": "unit_test_only"},
+                        True,
+                    )
+            self.assertEqual(verify_report(directory / "report")["status"], "completed")
+            self.assertFalse((directory / "report.zip").exists())
+            archive = verified_zip(directory / "report", directory / "report.zip")
+            with zipfile.ZipFile(archive) as bundle:
+                self.assertIsNone(bundle.testzip())
 
 
 if __name__ == "__main__":
