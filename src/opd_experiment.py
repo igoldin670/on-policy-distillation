@@ -172,8 +172,8 @@ def evaluate_incrementally(
                 raise
             if len(result["rows"]) != 1:
                 raise ValueError("A one-question evaluation must return one response.")
+            _validate_rows(result["rows"], [examples[index]], tokenizer, policy)
             rows.extend(result["rows"])
-            _validate_rows(rows, examples, tokenizer, policy)
             write_json(partial, {"evaluation_identity": fingerprint, "rows": rows})
     annotations, scores = rescore_response_rows(rows)
     result = {

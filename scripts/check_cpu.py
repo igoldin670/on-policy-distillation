@@ -91,12 +91,12 @@ def main():
     ]
     if not args.unit_only:
         commands += [[sys.executable, "scripts/validate_notebook02.py"]]
-        for profile in ("legacy", "qwen38") if args.profile == "qwen38" else ("legacy",):
-            for number in ("03", "04"):
-                commands.append(
-                    [sys.executable, "scripts/inspect_notebook.py", number, "--profile", profile]
-                )
+        commands.append(
+            [sys.executable, "scripts/inspect_notebook.py", "03", "--profile", "legacy"]
+        )
         if args.profile == "qwen38":
+            for number in ("03", "04"):
+                commands.append([sys.executable, "scripts/inspect_notebook.py", number])
             commands.append(
                 [sys.executable, "scripts/validate_model_upgrade.py", "--sources", str(sources)]
             )

@@ -9,7 +9,7 @@ support inspection, reproducibility, and review of saved evidence.
 ```bash
 python scripts/check_cpu.py --offline --unit-only
 python scripts/inspect_notebook.py 03 --profile qwen38
-python scripts/inspect_notebook.py 04 --profile qwen38
+python scripts/inspect_notebook.py 04
 ```
 
 The first command runs regression tests, linting, formatting, notebook schema,
@@ -27,19 +27,28 @@ the original saved GPU outputs. Generated QA files go under `results/`.
 | [inspect_qwen38.py](inspect_qwen38.py) | Check pinned model and tokenizer compatibility. `--gpu --qualify` adds real-model scoring, memory, update, and reload checks inside an allocated CUDA runtime |
 | [smoke_opd_gpu.py](smoke_opd_gpu.py) | Exercise one disposable update with a supplied checkpoint and report |
 | [probe_opd_teacher.py](probe_opd_teacher.py) | Compare teacher scores for saved response prefixes and prompt conventions |
+| [benchmark_teacher.py](benchmark_teacher.py) | Evaluate the frozen teacher with Notebook 04's scoring prompt on the same 64 validation questions |
 
 GPU qualification discards its temporary updated weights. See the
 [run checklist](../FINAL_RUN.md) for the training workflow and evidence gates.
 
+Pass a verified Notebook 04 report ZIP to `benchmark_teacher.py` to check the
+question IDs, teacher prompt tokens, and recorded student scores on CPU. Add
+`--gpu` on a qualified allocation to generate the teacher's answers. The
+script saves them incrementally and exports a checksummed comparison of strict
+matches, prose-extracted numeric matches, final-answer formatting, and token
+limits. Use the same `--output` directory and GPU class to resume a partial
+benchmark.
+
 ## Review recorded experiments
 
-`python scripts/diagnose_repetition.py` prepares the six recorded Qwen3.8 failure
-cases using the complete pilot report and the three checkpoint inventories.
-Add `--gpu` in an allocated runtime to measure frozen teacher/student predictions.
-Use `--study amarel-temperature` for the six newly capped November 19 questions,
-the Notebook 03 checkpoint, and the temperature-1.0 update-8 checkpoint.
-The diagnostic writes partial JSON rows and a final verified JSON/CSV report ZIP.
-The [run checklist](../FINAL_RUN.md) describes paths and notebook mode selection.
+Run `python scripts/diagnose_repetition.py --study amarel-mixed` to verify the
+16 capped responses from updates 4 and 12 of the November 28 experiment. Add
+`--gpu` in an allocation to score the original prefixes at the frozen teacher,
+starting student, and update-8 and update-12 student checkpoints. The diagnostic
+saves partial rows and a checksummed JSON/CSV report ZIP.
+The earlier studies remain available via `--study colab` and `--study amarel-temperature`.
+[Run checklist](../FINAL_RUN.md)
 
 | Script | Use |
 | :--- | :--- |

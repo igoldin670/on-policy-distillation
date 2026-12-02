@@ -14,7 +14,7 @@ import test_opd as fixtures
 import torch
 
 from src import pipeline
-from src.opd import OPDConfig, validate_trajectory_log
+from src.opd import validate_trajectory_log
 from src.opd_experiment import WalltimePause
 from src.profiles import load_profile_student
 from src.sft import SFTConfig
@@ -22,64 +22,39 @@ from src.utils import export_source_root, freeze_experiment_source, verify_inven
 
 
 class PipelineContracts(unittest.TestCase):
-    def test_mixed_recipe_retains_the_horizon_and_checks_every_four_updates(self):
+    def test_stable_recipe_keeps_the_horizon_and_has_one_active_stage(self):
         from src.profiles import load_profile
 
-        profile = load_profile(fixtures.ROOT, "qwen38")
-        temperature = pipeline.temperature_pilot_recipe(profile)
-        mixed = pipeline.mixed_prefix_pilot_recipe(profile)
-        self.assertEqual(
-            mixed,
-            replace(
-                temperature,
-                pilot_updates=16,
-                pilot_check_interval=4,
-                checkpoint_interval=4,
-                validation_interval=4,
-            ),
-        )
-        self.assertEqual(mixed.optimizer_steps, 128)
-        self.assertEqual(pipeline.MIXED_STUDENT_RESPONSES, 4)
-
-    def test_mixed_review_requires_starting_quality(self):
-        start = {
-            "questions": 64,
-            "strict_accuracy": 17 / 64,
-            "format_compliance": 56 / 64,
-            "token_limit_stops": 8,
+        config = pipeline.stable_pilot_recipe(load_profile(fixtures.ROOT, "qwen38"))
+        expected = {
+            "teacher_temperature": 1.0,
+            "learning_rate": 1e-6,
+            "optimizer_steps": 128,
+            "pilot_updates": 8,
+            "accumulation_steps": 8,
+            "checkpoint_interval": 4,
+            "pilot_check_interval": 4,
+            "validation_interval": 4,
+            "seed": 42,
+            "eos_loss_mode": "semantic_stop",
         }
-        self.assertTrue(all(pipeline.mixed_quality_gates(start, start).values()))
-        for key, value in (
-            ("strict_accuracy", 16 / 64),
-            ("format_compliance", 55 / 64),
-            ("token_limit_stops", 9),
-            ("questions", 63),
-        ):
-            self.assertFalse(
-                all(pipeline.mixed_quality_gates(start, start | {key: value}).values())
-            )
+        self.assertEqual({key: getattr(config, key) for key in expected}, expected)
+        self.assertEqual(pipeline.STABLE_STUDENT_RESPONSES, 4)
+        with self.assertRaisesRegex(ValueError, "pinned Qwen3.8"):
+            pipeline.stable_pilot_recipe(load_profile(fixtures.ROOT, "legacy"))
 
-    def test_temperature_pilot_recipe_keeps_the_full_horizon(self):
-        from src.profiles import load_profile
-
-        config = pipeline.temperature_pilot_recipe(load_profile(fixtures.ROOT, "qwen38"))
-        self.assertEqual(config.teacher_temperature, 1.0)
-        self.assertEqual(config.learning_rate, 1e-6)
-        self.assertEqual(config.optimizer_steps, 128)
-        self.assertEqual(config.pilot_updates, 32)
-        self.assertEqual(config.accumulation_steps, 8)
-        self.assertEqual(config.seed, 42)
-        self.assertEqual(config.eos_loss_mode, "semantic_stop")
-
-    def test_temperature_stage_rejects_another_study_before_writing(self):
+    def test_stable_pilot_rejects_a_historical_directory_before_writing(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             path = root / "experiment.json"
-            path.write_text('{"kind": "controlled_gkd"}')
+            path.write_text('{"kind": "mixed_prefix_pilot"}')
             with self.assertRaisesRegex(ValueError, "separate run"):
-                pipeline.run_distillation({}, run_directory=root, stage="temperature_pilot")
+                pipeline.run_stable_opd_pilot(
+                    {"profile": {"profile": "qwen38", "eos_token_ids": [1, 5]}},
+                    run_directory=root,
+                )
             self.assertEqual(list(root.iterdir()), [path])
-            self.assertEqual(path.read_text(), '{"kind": "controlled_gkd"}')
+            self.assertEqual(path.read_text(), '{"kind": "mixed_prefix_pilot"}')
 
     def test_cold_start_accumulation_is_a_token_mean_with_unequal_lengths(self):
         student = fixtures.tiny_model()
@@ -152,9 +127,7 @@ class PipelineContracts(unittest.TestCase):
             notebook = json.loads(path.read_text())
             for cell in notebook["cells"]:
                 if cell["id"] == "opd-setup-runtime":
-                    cell["source"] = [
-                        "RUN_STAGE = 'full'\nRESUME_RUN_DIRECTORY = '/new/location'\n"
-                    ]
+                    cell["source"] = ["MODE = 'train'\nRESUME_RUN_DIRECTORY = '/new/location'\n"]
                 elif cell["cell_type"] == "markdown":
                     cell["source"].append("\nAn added explanation.\n")
             path.write_text(json.dumps(notebook))
@@ -218,18 +191,81 @@ class PipelineContracts(unittest.TestCase):
         }
 
         def prepared(train, test, tokenizer, protocol, cold_splits, **kwargs):
-            return {"train": [], "validation": cold_splits["validation"], "primary_test": []}
+            return {
+                "train": [fixtures.example(2)],
+                "validation": cold_splits["validation"],
+                "primary_test": [],
+            }
 
         with (
             patch("datasets.load_dataset", return_value=[]),
             patch.object(pipeline, "prepare_opd_splits", side_effect=prepared),
             patch.object(pipeline, "teacher_prompt_token_ids", return_value=[3, 2]),
+            patch.object(pipeline, "prepare_recovery_examples", return_value={}),
         ):
             prepared_state = pipeline.prepare_distillation(state)
         self.assertEqual(cold, original)
-        self.assertEqual(
-            prepared_state["splits"]["validation"][0]["teacher_prompt_token_ids"], [3, 2]
-        )
+        self.assertEqual(prepared_state["splits"]["train"][0]["teacher_prompt_token_ids"], [3, 2])
+        self.assertEqual(prepared_state["splits"]["validation"], original["validation"])
+
+    def test_recovery_masks_saved_prefix_and_checks_training_identity(self):
+        from test_sft import CharacterTokenizer
+
+        class ReversibleTokenizer(CharacterTokenizer):
+            def encode(self, text, **kwargs):
+                return self(text, **kwargs)["input_ids"]
+
+            def decode(self, ids, **kwargs):
+                return "".join(chr(token - 2) for token in ids)
+
+        tokenizer = ReversibleTokenizer()
+        example = fixtures.example(2)
+        splits = {"train": [example], "validation": [fixtures.example(1)]}
+        entry = {
+            "example_id": example["example_id"],
+            "source_update": 1,
+            "failed_prefix": "bad math",
+            "failed_prefix_ids": tokenizer.encode("bad math"),
+            "correction": "2 + 3 is 5.\n#### 5",
+        }
+        profile = {
+            "profile": "qwen38",
+            "student_model_id": "toy",
+            "student_revision": "pin",
+            "tokenizer_vocab_size": 128,
+            "eos_token_ids": [1, 5],
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "configs").mkdir()
+            path = root / "configs/stable_opd_recovery.yaml"
+            data = {
+                "student_model_id": "toy",
+                "student_revision": "pin",
+                "dataset_revision": "data-pin",
+                "examples": [entry],
+            }
+            state = {
+                "root": root,
+                "profile": profile,
+                "tokenizer": tokenizer,
+                "protocol": {"dataset_revision": "data-pin"},
+            }
+            path.write_text(json.dumps(data))
+            corrected = pipeline.prepare_recovery_examples(state, splits)[example["example_id"]]
+            prompt = example["input_ids"][: example["prompt_length"]] + entry["failed_prefix_ids"]
+            target = tokenizer.encode("\n" + entry["correction"]) + [tokenizer.eos_token_id]
+            self.assertEqual(corrected["input_ids"], prompt + target)
+            self.assertEqual(corrected["labels"], [-100] * len(prompt) + target)
+            self.assertEqual(corrected["prompt_length"], len(prompt))
+            for change, error in (
+                ({"example_id": "unit/1"}, "training schedule"),
+                ({"correction": "#### 6"}, "checked final answer"),
+                ({"failed_prefix": "a different prefix"}, "invalid saved response prefix"),
+            ):
+                path.write_text(json.dumps({**data, "examples": [{**entry, **change}]}))
+                with self.assertRaisesRegex(ValueError, error):
+                    pipeline.prepare_recovery_examples(state, splits)
 
     def test_final_optimizer_boundary_can_finish_interrupted_publication(self):
         with tempfile.TemporaryDirectory() as folder, redirect_stdout(io.StringIO()):
@@ -293,57 +329,6 @@ class PipelineContracts(unittest.TestCase):
                     {"model_type": "qwen3_5_text", "output_vocab_size": 32}, "cpu", path
                 )
 
-    def test_full_stage_requires_existing_qualified_selection(self):
-        with tempfile.TemporaryDirectory() as directory:
-            with self.assertRaisesRegex(ValueError, "qualified pilot"):
-                pipeline._run_distillation({}, stage="full", run_directory=directory)
-
-    def test_selection_requires_complete_pilots_and_uses_predeclared_ranking(self):
-        config = OPDConfig(pilot_updates=2)
-
-        def measured(rate, accuracy, nll):
-            return {
-                "status": "pilot_complete",
-                "validation_status": "completed",
-                "completed_steps": 2,
-                "history": [
-                    {"step": 1, "response_limit_flags": [False] * 8},
-                    {
-                        "step": 2,
-                        "response_limit_flags": [False] * 8,
-                        "validation_reference_nll": nll,
-                        "generated_validation": {"strict_accuracy": accuracy},
-                    },
-                ],
-                "final_validation": {"strict_accuracy": accuracy},
-                "final_validation_reference_nll": nll,
-                "learning_rate": rate,
-            }
-
-        pilots = {str(rate): measured(rate, 0.5, 1.0) for rate in pipeline.PILOT_LEARNING_RATES}
-        decision = pipeline.select_pilot(pilots, config, 1.0, 0.5, "fixed")
-        self.assertEqual(decision["selected_learning_rate"], 1e-6)
-        pilots["5e-06"] = measured(5e-6, 0.6, 1.0)
-        improved = pipeline.select_pilot(pilots, config, 1.0, 0.5, "fixed")
-        self.assertEqual(improved["selected_learning_rate"], 5e-6)
-        self.assertNotEqual(improved["pilot_results_sha256"], decision["pilot_results_sha256"])
-        self.assertEqual(
-            pipeline.select_pilot(json.loads(json.dumps(pilots)), config, 1.0, 0.5, "fixed"),
-            improved,
-        )
-        pilots["5e-06"]["completed_steps"] = 1
-        self.assertEqual(
-            pipeline.select_pilot(pilots, config, 1.0, 0.5, "fixed")["selected_learning_rate"],
-            1e-6,
-        )
-        pilots["1e-06"]["history"].pop()
-        self.assertEqual(
-            pipeline.select_pilot(pilots, config, 1.0, 0.5, "fixed")["status"],
-            "review_required",
-        )
-        with self.assertRaisesRegex(ValueError, "both predeclared"):
-            pipeline.select_pilot({}, config, 1.0, 0.5, "fixed")
-
 
 class HybridPipelineTests(unittest.TestCase):
     @classmethod
@@ -383,7 +368,7 @@ class HybridPipelineTests(unittest.TestCase):
             torch.manual_seed(seed)
             return self.model_type(config)
 
-    def test_sft_two_pilots_full_controls_export_and_reopen(self):
+    def test_stable_pilot_resumes_exactly_and_keeps_evidence(self):
         from safetensors.torch import load_file
 
         tokenizer = fixtures.tiny_tokenizer()
@@ -420,6 +405,7 @@ class HybridPipelineTests(unittest.TestCase):
         for row in cold["train"] + cold["validation"]:
             row["teacher_prompt_token_ids"] = [3, 2]
         teacher = self.model(77).requires_grad_(False).eval()
+        teacher_weights = copy.deepcopy(teacher.state_dict())
 
         def factory(selected_profile, device, checkpoint=None):
             if checkpoint is not None:
@@ -430,12 +416,25 @@ class HybridPipelineTests(unittest.TestCase):
             )
             return model
 
-        # Keep this synthetic qualification independent of whether a random LM
-        # happens to stop. Actual cached generation is covered by the model suite.
+        interrupted = False
+        inject_pause = True
+
         def sampled(model, tokenizer, example, **settings):
+            nonlocal interrupted
+            index = example["source_index"]
+            # Draw a token from the RNG so resuming mid-group must restore its state.
+            token = torch.randint(2, 5, ()).item()
+            if inject_pause and settings["policy_step"] == 1 and index == 39 and not interrupted:
+                interrupted = True
+                raise WalltimePause("test interruption partway through the second group")
+            capped = index in {30, 38}
             return fixtures.trajectory(
-                example["source_index"], policy_step=settings["policy_step"]
-            ) | {"teacher_prompt_token_ids": example["teacher_prompt_token_ids"]}
+                index, response=(token, 4, 4 if capped else 1), policy_step=settings["policy_step"]
+            ) | {
+                "teacher_prompt_token_ids": example["teacher_prompt_token_ids"],
+                "ended_with_eos": not capped,
+                "hit_token_limit": capped,
+            }
 
         with tempfile.TemporaryDirectory() as directory, redirect_stdout(io.StringIO()):
             root = Path(directory)
@@ -465,201 +464,143 @@ class HybridPipelineTests(unittest.TestCase):
                 self.assertEqual(manifest["runtime"]["kind"], "tiny_random_cpu_test_only")
                 verify_inventory(Path(sft_run["report"]))
                 before = load_file(Path(sft_run["checkpoint"]) / "model.safetensors")
-                state["splits"] = {
-                    "train": [fixtures.example(i) for i in range(10, 14)],
-                    "validation": cold["validation"],
-                    "primary_test": [fixtures.example(19)],
-                    "historical_test": [],
-                }
-                for rows in state["splits"].values():
-                    for row in rows:
-                        row["teacher_prompt_token_ids"] = [3, 2]
-                config = OPDConfig(
-                    train_examples=4,
-                    accumulation_steps=2,
-                    pilot_updates=1,
-                    pilot_check_interval=1,
-                    validation_interval=1,
-                    checkpoint_interval=1,
-                    max_prompt_length=8,
-                    max_response_length=3,
-                    max_sequence_length=16,
-                    diagnostic_examples=1,
-                    eos_loss_mode="semantic_stop",
-                    eos_token_ids=(1, 5),
-                    teacher_context="qwen3_5_nonthinking_v1",
-                )
-                run = root / "gkd"
-                pilot = pipeline.run_distillation(
-                    state, sft_run_directory=sft_run["directory"], run_directory=run, config=config
-                )
-                self.assertEqual(pilot["status"], "qualified_pilot")
-                self.assertFalse(list(run.glob("primary_*.json")))
-                selection_path = run / "selection.json"
-                selection = json.loads(selection_path.read_text())
-                selection_path.write_text(json.dumps({**selection, "selected_learning_rate": 2e-6}))
-                with self.assertRaisesRegex(ValueError, "measured qualifying recipe"):
-                    pipeline._run_distillation(
-                        state,
-                        sft_run_directory=sft_run["directory"],
-                        run_directory=run,
-                        stage="full",
-                        config=config,
-                    )
-                self.assertFalse((run / "pilot_lr_2e-06").exists())
-                selection_path.write_text(json.dumps(selection))
-                full = pipeline.run_distillation(
-                    state,
-                    sft_run_directory=sft_run["directory"],
-                    run_directory=run,
-                    stage="full",
-                    config=config,
-                )
-                self.assertEqual(full["status"], "completed")
-                with self.assertRaisesRegex(ValueError, "entered full training"):
-                    pipeline._run_distillation(state, run_directory=run, stage="pilot")
-                self.assertEqual(json.loads(selection_path.read_text()), selection)
-                self.assertEqual(
-                    set(full["metrics"]),
-                    {"original_student", "starting_sft", "on_policy", "supervised_kd", "teacher"},
-                )
-                after = load_file(run / "supervised_kd/checkpoints/supervised_kd/model.safetensors")
-                self.assertTrue(
-                    any(not torch.equal(value, after[name]) for name, value in before.items())
-                )
-                rows = [
-                    json.loads(line)
-                    for line in (run / "supervised_kd/reference_trajectories.jsonl")
-                    .read_text()
-                    .splitlines()
-                ]
-                self.assertEqual(len(rows), 4)
-                self.assertTrue(all(r["sampling_source"] == "reference" for r in rows))
-                self.assertTrue(
-                    all(p.grad is None and not p.requires_grad for p in teacher.parameters())
-                )
-                verify_inventory(run / "report")
-                self.assertTrue(
-                    (run / "report/source/project/src/qwen38/model_upgrade.py").is_file()
-                )
-                self.assertEqual(
-                    (run / "report/source/project/src/pipeline.py").read_bytes(),
-                    (run / "source_snapshot/project/src/pipeline.py").read_bytes(),
-                )
-                again = pipeline.run_distillation(
-                    state,
-                    sft_run_directory=sft_run["directory"],
-                    run_directory=run,
-                    stage="full",
-                    config=config,
-                )
-                self.assertEqual(again["metrics"], full["metrics"])
-                with patch.object(
-                    pipeline, "evaluate_model", wraps=pipeline.evaluate_model
-                ) as evaluated:
-                    temperature_run = pipeline.run_distillation(
-                        state,
-                        sft_run_directory=sft_run["directory"],
-                        run_directory=root / "temperature",
-                        stage="temperature_pilot",
-                        config=config,
-                    )
-                self.assertEqual(set(temperature_run["pilots"]), {"1e-06"})
-                self.assertEqual(temperature_run["teacher_temperature"], 1.0)
-                self.assertEqual(temperature_run["completed_steps"], config.optimizer_steps)
-                recipe = json.loads((root / "temperature/experiment.json").read_text())
-                self.assertEqual(recipe["kind"], "temperature_pilot")
-                self.assertEqual(recipe["configuration"]["teacher_temperature"], 1.0)
-                self.assertEqual(recipe["safety_policy"]["version"], 3)
-                self.assertFalse((root / "temperature/selection.json").exists())
-                self.assertTrue(
-                    all(
-                        not call.args[4].startswith("primary_") for call in evaluated.call_args_list
-                    )
-                )
-                with self.assertRaisesRegex(ValueError, "qualified pilot"):
-                    pipeline._run_distillation(
-                        state, run_directory=root / "temperature", stage="full"
-                    )
-                self.assertEqual(
-                    len(
-                        (run / "supervised_kd/reference_trajectories.jsonl")
-                        .read_text()
-                        .splitlines()
-                    ),
-                    4,
-                )
-
-                # Exercise both sources and recovery with the real mixed runner on tiny weights.
                 train = [fixtures.example(i) for i in range(30, 54)]
                 for example in train:
                     example["teacher_prompt_token_ids"] = [3, 2]
-                state["splits"]["train"] = train
-                mixed_path = root / "mixed"
-                interrupted = False
-
-                def mixed_sample(student, tokenizer, example, **settings):
-                    nonlocal interrupted
-                    if settings["policy_step"] == 1 and not interrupted:
-                        interrupted = True
-                        raise WalltimePause("test interruption before the second mixed update")
-                    row = sampled(student, tokenizer, example, **settings)
-                    if example["source_index"] in {30, 38}:
-                        row.update(
-                            response_token_ids=[3, 4, 4],
-                            complete_sequence_ids=[2, 3, 4, 4],
-                            ended_with_eos=False,
-                            hit_token_limit=True,
-                        )
-                    return row
-
-                mixed_config = replace(
-                    config,
+                state["splits"] = {
+                    "train": train,
+                    "validation": cold["validation"],
+                    "primary_test": [fixtures.example(99)],
+                    "historical_test": [],
+                }
+                original = train[1]
+                correction = original | {
+                    "input_ids": [2, 3, 4, 1],
+                    "labels": [-100, -100, 4, 1],
+                    "prompt_length": 2,
+                    "target_length": 2,
+                    "recovery_prefix_tokens": 1,
+                }
+                state["recovery_examples"] = {original["example_id"]: correction}
+                config = replace(
+                    pipeline.stable_pilot_recipe(profile),
                     train_examples=24,
-                    accumulation_steps=8,
-                    teacher_temperature=1.0,
-                    learning_rate=1e-6,
                     pilot_updates=2,
                     pilot_check_interval=1,
-                    checkpoint_interval=1,
                     validation_interval=1,
+                    checkpoint_interval=1,
+                    # Give the two-step fixture a nonzero first step so it tests KL drift.
+                    warmup_fraction=0.0,
+                    learning_rate=1e-4,
+                    max_prompt_length=8,
+                    max_response_length=3,
+                    max_sequence_length=16,
                 )
+                run = root / "stable"
                 with (
-                    patch.object(pipeline, "mixed_prefix_pilot_recipe", return_value=mixed_config),
-                    patch.object(pipeline, "sample_trajectory", side_effect=mixed_sample),
+                    patch.object(pipeline, "stable_pilot_recipe", return_value=config),
                     patch.object(
                         pipeline, "evaluate_model", wraps=pipeline.evaluate_model
                     ) as evaluated,
                 ):
-                    args = dict(
-                        sft_run_directory=sft_run["directory"],
-                        run_directory=mixed_path,
-                        stage="mixed_prefix_pilot",
-                    )
-                    paused = pipeline.run_distillation(state, **args)
+                    args = {"sft_run_directory": sft_run["directory"], "run_directory": run}
+                    paused = pipeline.run_stable_opd_pilot(state, **args)
                     self.assertEqual(paused["status"], "walltime_paused")
-                    result = pipeline.run_distillation(state, **args)
+                    self.assertEqual(paused["completed_steps"], 1)
+                    result = pipeline.run_stable_opd_pilot(state, **args)
+                    inject_pause = False
+                    control = pipeline.run_stable_opd_pilot(
+                        state,
+                        sft_run_directory=sft_run["directory"],
+                        run_directory=root / "control",
+                    )
+                    self.assertEqual(
+                        {call.args[4] for call in evaluated.call_args_list},
+                        {
+                            "starting_sft_validation",
+                            "on_policy_boundary_0001_validation",
+                            "on_policy_boundary_0002_validation",
+                        },
+                    )
+                self.assertEqual(result["status"], "pilot_passed_review")
                 self.assertEqual(result["completed_steps"], 2)
-                self.assertEqual(result["pilot_status"], "pilot_complete")
-                self.assertEqual(result["pilots"]["1e-06"]["resumed_from_step"], 1)
-                self.assertFalse(
-                    any(call.args[4].startswith("primary_") for call in evaluated.call_args_list)
+                self.assertEqual(result["resumed_from_step"], 1)
+                self.assertEqual(
+                    Path(result["last_acceptable_snapshot"]), Path(result["resume_snapshot"])
                 )
-                for record in result["pilots"]["1e-06"]["history"]:
+
+                def measured_history(run_result):
+                    return [
+                        {key: value for key, value in row.items() if key != "update_seconds"}
+                        for row in run_result["history"]
+                    ]
+
+                self.assertEqual(measured_history(result), measured_history(control))
+                self.assertEqual(result["history"][0]["reference_kl"], 0.0)
+                self.assertEqual([row["recovery_examples"] for row in result["history"]], [1, 0])
+                self.assertGreater(result["history"][1]["reference_kl"], 0.0)
+                self.assertNotEqual(
+                    (run / "resume/on_policy/step_0001/student/model.safetensors").read_bytes(),
+                    (Path(result["resume_snapshot"]) / "student/model.safetensors").read_bytes(),
+                )
+                for record in result["history"]:
                     self.assertEqual(record["examples"], 8)
                     self.assertEqual(record["reference_responses"], 4)
                     self.assertEqual(record["student_responses"], 4)
                     self.assertEqual(record["response_limit_flags"], [True, False, False, False])
-                child = mixed_path / "pilot_lr_1e-06"
-                log = child / "training_trajectories.jsonl"
+                    self.assertEqual(record["newly_capped_example_ids"], [])
+
+                log = run / "training_trajectories.jsonl"
+                self.assertEqual(log.read_bytes(), (root / "control" / log.name).read_bytes())
+                paired = json.loads((run / "data_splits.json").read_text())["train"]
+                worked = [train[0], correction, *train[2:4]]
+                self.assertEqual(paired[:16], train[:4] + worked + train[8:12] * 2)
+                self.assertEqual(state["splits"]["train"], train)
                 self.assertEqual(
-                    validate_trajectory_log(log, train, 2, 8, student_responses_per_update=4), 16
+                    validate_trajectory_log(log, paired, 2, 8, student_responses_per_update=4), 16
                 )
+                after = load_file(Path(sft_run["checkpoint"]) / "model.safetensors")
+                for key, value in before.items():
+                    torch.testing.assert_close(after[key], value, atol=0, rtol=0)
+                for key, value in teacher.state_dict().items():
+                    torch.testing.assert_close(value, teacher_weights[key], atol=0, rtol=0)
+
+                recovered = Path(result["resume_snapshot"])
+                uninterrupted = Path(control["resume_snapshot"])
+                expected_model = load_file(uninterrupted / "student/model.safetensors")
+                for name, value in load_file(recovered / "student/model.safetensors").items():
+                    torch.testing.assert_close(
+                        value,
+                        expected_model[name],
+                        atol=0,
+                        rtol=0,
+                    )
+                resumed_state, expected_state = (
+                    torch.load(path / "training_state.pt", weights_only=True)
+                    for path in (recovered, uninterrupted)
+                )
+                self.assertEqual(resumed_state["scheduler"], expected_state["scheduler"])
+                torch.testing.assert_close(
+                    resumed_state["optimizer"], expected_state["optimizer"], atol=0, rtol=0
+                )
+                self.assertTrue(
+                    torch.equal(resumed_state["torch_rng"], expected_state["torch_rng"])
+                )
+                spec = json.loads((run / "experiment.json").read_text())
+                self.assertEqual(spec["kind"], "stable_opd_pilot")
+                self.assertEqual(spec["student_responses_per_update"], 4)
+                self.assertEqual(spec["objective"]["reference_kl_weight"], 1.0)
+                self.assertEqual(spec["objective"]["worked_solution_source"], "same_question")
+                self.assertEqual(
+                    spec["objective"]["recovery_example_ids"], [original["example_id"]]
+                )
+                report = sorted(path for path in run.glob("report_stage_*") if path.is_dir())[-1]
+                verify_inventory(report)
+                self.assertTrue((report / "resume/on_policy/step_0002/resume.json").is_file())
+                self.assertFalse(list(report.rglob("*.safetensors")))
+
                 rows = [json.loads(line) for line in log.read_text().splitlines()]
                 rows[4]["sampling_source"] = "student"
                 log.write_text("".join(json.dumps(row) + "\n" for row in rows))
                 with self.assertRaisesRegex(ValueError, "assigned response source"):
-                    validate_trajectory_log(log, train, 2, 8, student_responses_per_update=4)
-                spec = json.loads((mixed_path / "experiment.json").read_text())
-                self.assertEqual(spec["kind"], "mixed_prefix_pilot")
-                self.assertEqual(spec["student_responses_per_update"], 4)
+                    validate_trajectory_log(log, paired, 2, 8, student_responses_per_update=4)

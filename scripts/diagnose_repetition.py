@@ -23,6 +23,7 @@ def main():
     parser.add_argument("--low-checkpoint", type=Path, help="Colab low-rate student.")
     parser.add_argument("--high-checkpoint", type=Path, help="Colab high-rate student.")
     parser.add_argument("--step8-checkpoint", type=Path, help="Amarel update-8 student.")
+    parser.add_argument("--step12-checkpoint", type=Path, help="Amarel mixed update-12 student.")
     parser.add_argument(
         "--sources", type=Path, help="Local pinned student/teacher tokenizer files."
     )
@@ -30,16 +31,21 @@ def main():
     args = parser.parse_args()
     report, checkpoints = default_repetition_paths(ROOT, study=args.study)
     overrides = {"sft03": args.sft_checkpoint}
-    if args.study == "amarel-temperature":
+    if args.step12_checkpoint and args.study != "amarel-mixed":
+        parser.error("--step12-checkpoint requires --study amarel-mixed.")
+    if args.study != "colab":
         if args.low_checkpoint or args.high_checkpoint:
             parser.error("Use --step8-checkpoint for the Amarel study.")
-        overrides["temperature1_step8"] = args.step8_checkpoint
+        if args.study == "amarel-mixed":
+            overrides.update(mixed_step8=args.step8_checkpoint, mixed_step12=args.step12_checkpoint)
+        else:
+            overrides["temperature1_step8"] = args.step8_checkpoint
         if not args.gpu:
             # A local input check can use the report when model files live on Amarel.
             checkpoints = {name: path for name, path in checkpoints.items() if path.exists()}
     else:
         if args.step8_checkpoint:
-            parser.error("--step8-checkpoint requires --study amarel-temperature.")
+            parser.error("--step8-checkpoint requires an Amarel study.")
         overrides.update(
             {"pilot_1e-6_step14": args.low_checkpoint, "pilot_5e-6_step9": args.high_checkpoint}
         )

@@ -7,19 +7,25 @@ training/evaluation function is called explicitly inside an allocated GPU kernel
 from __future__ import annotations
 
 import copy
-import hashlib
 import json
 import os
 import shutil
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from datetime import datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 
 from src import opd, sft
 from src.data import prepare_opd_splits
+from src.evaluation import extract_strict_final_answer
 from src.generation import sample_trajectory
 from src.logprobs import teacher_prompt_token_ids
-from src.opd_experiment import SlurmBudget, evaluate_incrementally, isolated_evaluation_rng
+from src.opd_experiment import (
+    SlurmBudget,
+    WalltimePause,
+    evaluate_incrementally,
+    isolated_evaluation_rng,
+)
 from src.opd_runner import run_training_arm
 from src.profiles import (
     load_profile,
@@ -28,7 +34,7 @@ from src.profiles import (
     profile_protocol,
 )
 from src.qwen38.model_upgrade import inspect_upgrade, load_upgrade_models
-from src.training_safety import TrainingSafetyConfig, ValidationSafetyConfig
+from src.training_safety import ValidationSafetyConfig, starting_quality_gates
 from src.utils import (
     freeze_experiment_source,
     notebook_code_hash,
@@ -46,7 +52,7 @@ def source_hashes(root):
     hashes = {str(p.relative_to(root)): sha256_file(p) for p in sorted(paths)}
     for name in ("03_sft_cold_start", "04_on_policy_distillation"):
         path = root / "notebooks" / f"{name}.ipynb"
-        # Profile, mode, run paths, and pilot/full selection are execution
+        # Profile, mode, and run paths are execution
         # settings. Their resolved scientific inputs are signed separately.
         hashes[str(path.relative_to(root))] = notebook_code_hash(path)
     return hashes
@@ -284,10 +290,20 @@ def make_context(
     return context
 
 
-def _specification(
-    state, directory, config, checkpoint_hashes, *, kind, student_responses_per_update=None
-):
+def _specification(state, directory, config, checkpoint_hashes, *, kind, safety=None):
     code = source_hashes(state["root"])
+    objective = (
+        {
+            "name": "stable_opd",
+            "reference_kl_weight": opd.STABLE_REFERENCE_KL_WEIGHT,
+            "supervised_fraction": 0.5,
+            "worked_solution_source": "same_question",
+            "recovery_example_ids": sorted(state.get("recovery_examples", {})),
+            "safety_policy": asdict(safety),
+        }
+        if safety is not None
+        else None
+    )
     signature = opd.experiment_signature(
         config,
         state["protocol"],
@@ -296,7 +312,7 @@ def _specification(
         state["protocol"]["generation_config"],
         code,
         model_profile=state["profile"],
-        student_responses_per_update=student_responses_per_update,
+        objective=objective,
     )
     payload = dict(
         signature=signature,
@@ -306,12 +322,11 @@ def _specification(
         protocol=state["protocol"],
         code_hashes=code,
         starting_checkpoint_hashes=checkpoint_hashes,
-        safety_policy=asdict(ValidationSafetyConfig())
-        if kind != "reference_solution_sft"
-        else None,
+        safety_policy=asdict(safety) if safety is not None else None,
     )
-    if student_responses_per_update is not None:
-        payload["student_responses_per_update"] = student_responses_per_update
+    if objective is not None:
+        payload["objective"] = objective
+        payload["student_responses_per_update"] = STABLE_STUDENT_RESPONSES
     path = Path(directory) / "experiment.json"
     if path.exists() and json.loads(path.read_text()) != json.loads(json.dumps(payload)):
         raise ValueError("Experiment inputs or code changed. Use a fresh run directory.")
@@ -470,6 +485,81 @@ def resolve_profile_cold_start(root, profile, run_directory=None):
     )
 
 
+def prepare_recovery_examples(state, splits):
+    """Keep the sampled mistake as context and supervise the reviewed correction."""
+    import yaml
+
+    profile = state["profile"]
+    config = stable_pilot_recipe(profile)
+    tokenizer = state["tokenizer"]
+    if tokenizer.eos_token_id not in config.eos_token_ids:
+        raise ValueError("Recovery targets require the pinned student end token.")
+    data = yaml.safe_load((state["root"] / "configs/stable_opd_recovery.yaml").read_text())
+    if (
+        any(data[key] != profile[key] for key in ("student_model_id", "student_revision"))
+        or data["dataset_revision"] != state["protocol"]["dataset_revision"]
+    ):
+        raise ValueError("Recovery examples require their pinned student and dataset.")
+    scheduled = {
+        row["example_id"]: row
+        for index, row in enumerate(
+            splits["train"][: config.pilot_updates * config.accumulation_steps]
+        )
+        if index % config.accumulation_steps < STABLE_STUDENT_RESPONSES
+    }
+    recovery = {}
+    for item in data["examples"]:
+        key = item["example_id"]
+        if key not in scheduled or key in recovery:
+            raise ValueError(
+                f"Recovery question {key} must be unique and on the training schedule."
+            )
+        example = scheduled[key]
+        failed_ids = item["failed_prefix_ids"]
+        if (
+            not failed_ids
+            or any(
+                type(token) is not int
+                or not 0 <= token < profile["tokenizer_vocab_size"]
+                or token in config.eos_token_ids
+                for token in failed_ids
+            )
+            or tokenizer.decode(failed_ids, skip_special_tokens=False) != item["failed_prefix"]
+            or "####" in item["failed_prefix"]
+        ):
+            raise ValueError(f"Recovery question {key} has an invalid saved response prefix.")
+        correction = "\n" + item["correction"]
+        if extract_strict_final_answer(correction) != Decimal(example["expected_answer"]):
+            raise ValueError(f"Recovery question {key} needs its checked final answer.")
+        correction_ids = tokenizer.encode(correction, add_special_tokens=False)
+        if tokenizer.decode(failed_ids + correction_ids, skip_special_tokens=False) != (
+            item["failed_prefix"] + correction
+        ):
+            raise ValueError(f"Recovery question {key} has an unstable correction boundary.")
+        target_ids = correction_ids + [tokenizer.eos_token_id]
+        context_ids = example["input_ids"][: example["prompt_length"]] + failed_ids
+        if (
+            len(context_ids) > config.max_prompt_length
+            or len(target_ids) > config.max_response_length
+            or len(context_ids) + len(target_ids) > config.max_sequence_length
+        ):
+            raise ValueError(f"Recovery question {key} exceeds the qualified tensor budget.")
+        recovery[key] = {
+            **example,
+            "prompt": example["prompt"] + item["failed_prefix"],
+            "prompt_length": len(context_ids),
+            "input_ids": context_ids + target_ids,
+            "labels": [-100] * len(context_ids) + target_ids,
+            "target_text": correction,
+            "target_length": len(target_ids),
+            "recovery_prefix_tokens": len(failed_ids),
+            "recovery_source_update": item["source_update"],
+        }
+    if not recovery:
+        raise ValueError("The recovery pilot needs at least one reviewed training example.")
+    return recovery
+
+
 def prepare_distillation(state):
     from datasets import load_dataset
 
@@ -489,18 +579,13 @@ def prepare_distillation(state):
         copy.deepcopy(state["cold_splits"]),
         max_response_length=256,
     )
-    for example in splits["train"] + splits["validation"] + splits["primary_test"]:
+    for example in splits["train"]:
         example["teacher_prompt_token_ids"] = teacher_prompt_token_ids(
             state["tokenizers"]["teacher"], example["prompt"]
         )
-        if (
-            example in splits["train"]
-            and len(example["teacher_prompt_token_ids"]) + example["target_length"] > 1024
-        ):
-            raise ValueError("Teacher reference context exceeds the fixed sequence budget.")
-    # Validate teacher generation formatting during CPU inspection as well.
-    teacher_evaluation_examples(state, splits["validation"] + splits["primary_test"])
-    return dict(state, splits=splits)
+        if len(example["teacher_prompt_token_ids"]) + 256 > 1024:
+            raise ValueError("Teacher prompt leaves insufficient room for a sampled response.")
+    return dict(state, splits=splits, recovery_examples=prepare_recovery_examples(state, splits))
 
 
 def _load_teacher(state):
@@ -510,526 +595,266 @@ def _load_teacher(state):
     return teacher
 
 
-def teacher_evaluation_examples(state, examples):
-    """Prove that generation reads the exact pinned teacher prefix IDs."""
-    tokenizer = state.get("tokenizers", {}).get("teacher", state["tokenizer"])
-    prepared = []
-    for example in examples:
-        ids = example["teacher_prompt_token_ids"]
-        prompt = tokenizer.decode(
-            ids, skip_special_tokens=False, clean_up_tokenization_spaces=False
-        )
-        if state["tokenizer"].encode(prompt, add_special_tokens=False) != ids:
-            raise ValueError("Teacher evaluation prefix does not round-trip to its exact IDs.")
-        prepared.append(dict(example, prompt=prompt))
-    return prepared
+STABLE_STAGE = "stable_opd_pilot"
+STABLE_STUDENT_RESPONSES = 4
 
 
-PILOT_LEARNING_RATES = (1e-6, 5e-6)
-MIXED_STUDENT_RESPONSES = 4
-SINGLE_PILOT_PREFIXES = {
-    "temperature_pilot": "gkd_temperature1_",
-    "mixed_prefix_pilot": "gkd_mixed_prefix_",
-}
-
-
-def temperature_pilot_recipe(profile, config=None):
-    """The predeclared single-rate follow-up, with the original scheduler horizon."""
-    config = config or opd.OPDConfig(
-        eos_loss_mode="semantic_stop",
-        eos_token_ids=tuple(profile["eos_token_ids"]),
-        teacher_context="qwen3_5_nonthinking_v1"
-        if profile["profile"] == "qwen38"
-        else "qwen3_nonthinking_v1",
-    )
-    return replace(
-        config,
+def stable_pilot_recipe(profile):
+    """Preserve the mixed run's schedule and cap the follow-up at eight updates."""
+    if profile["profile"] != "qwen38":
+        raise ValueError("Notebook 04 uses the pinned Qwen3.8 model pair.")
+    return opd.OPDConfig(
         teacher_temperature=1.0,
         learning_rate=1e-6,
-        pilot_updates=32,
-        validation_interval=8,
-        checkpoint_interval=8,
-        pilot_check_interval=8,
-    )
-
-
-def mixed_prefix_pilot_recipe(profile, config=None):
-    """Keep the temperature-1.0 recipe and bound the mixed pilot to 16 updates."""
-    return replace(
-        temperature_pilot_recipe(profile, config),
-        accumulation_steps=8,
-        pilot_updates=16,
+        eos_loss_mode="semantic_stop",
+        eos_token_ids=tuple(profile["eos_token_ids"]),
+        teacher_context="qwen3_5_nonthinking_v1",
+        pilot_updates=8,
         checkpoint_interval=4,
         validation_interval=4,
         pilot_check_interval=4,
     )
 
 
-def mixed_quality_gates(starting, final):
-    """Require the candidate to match the starting student's validation counts."""
+def stable_safety_policy():
+    """Allow one question of movement in cap/format counts on the 64-question set."""
+    return ValidationSafetyConfig(max_validation_cap_increase=1 / 64, max_format_drop=1 / 64)
+
+
+def qualify_stable_update(state, checkpoint, teacher, reference, config, device, dtype, budget):
+    """Exercise the combined loss and optimizer at long shapes, then discard the update."""
+    import torch
+
+    budget.require_time()
+    tokenizer = state["tokenizer"]
+    for index in range(torch.cuda.device_count()):
+        torch.cuda.reset_peak_memory_stats(index)
+    with isolated_evaluation_rng():
+        student = load_profile_student(state["profile"], device, checkpoint)
+        token = tokenizer.encode(" pencil", add_special_tokens=False)[-1]
+        prompt = [token] * config.max_prompt_length
+        response = [token] * (config.max_response_length - 1) + [tokenizer.eos_token_id]
+        teacher_prompt = [token] * (config.max_sequence_length - len(response))
+        trajectory = {
+            "policy_step": 0,
+            "prompt_token_ids": prompt,
+            "response_token_ids": response,
+            "complete_sequence_ids": prompt + response,
+            "prompt_length": len(prompt),
+            "response_length": len(response),
+            "teacher_prompt_token_ids": teacher_prompt,
+            "teacher_prompt_length": len(teacher_prompt),
+            "ended_with_eos": True,
+            "hit_token_limit": False,
+        }
+        worked = {"input_ids": prompt + response, "labels": [-100] * len(prompt) + response}
+        optimizer = torch.optim.AdamW(student.parameters(), lr=config.learning_rate)
+        scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda _: 1.0)
+        scaler = torch.amp.GradScaler("cuda", enabled=dtype == torch.float16)
+        losses = opd.backward_stable_group(
+            student,
+            teacher,
+            reference,
+            [trajectory],
+            [worked],
+            device,
+            dtype,
+            config,
+            scaler,
+            policy_step=0,
+            pad_token_id=tokenizer.pad_token_id,
+            eos_token_id=tokenizer.eos_token_id,
+            before_trajectory=budget.require_time,
+        )
+        if abs(losses["reference_kl"]) > 1e-5:
+            raise RuntimeError("Reference KL should be near zero for identical starting weights.")
+        budget.require_time()
+        update = opd.optimizer_update(student, optimizer, scheduler, scaler, config.max_grad_norm)
+        memory = []
+        for index in range(torch.cuda.device_count()):
+            torch.cuda.synchronize(index)
+            free, total = torch.cuda.mem_get_info(index)
+            reserved = torch.cuda.max_memory_reserved(index)
+            memory.append(
+                {
+                    "index": index,
+                    "peak_reserved_gib": reserved / 2**30,
+                    "headroom_gib": min(free, total - reserved) / 2**30,
+                }
+            )
+        if any(gpu["headroom_gib"] < 2 for gpu in memory):
+            raise RuntimeError(
+                f"Disposable Stable-OPD update left less than 2 GiB headroom: {memory}"
+            )
+        del optimizer, scheduler, scaler, student
+    opd.release_cuda_memory()
     return {
-        "matched_validation_size": final.get("questions") == starting["questions"],
-        "strict_accuracy": final.get("strict_accuracy", -1) >= starting["strict_accuracy"],
-        "format_compliance": final.get("format_compliance", -1) >= starting["format_compliance"],
-        "token_limit_stops": final.get("token_limit_stops", float("inf"))
-        <= starting["token_limit_stops"],
+        "status": "disposable_update_passed",
+        "scope": "Synthetic update at configured long shapes. Updated weights discarded.",
+        "losses": losses,
+        "optimizer_update": update,
+        "gpu_memory": memory,
     }
 
 
-def _pilot_passes(
-    result, baseline_nll, baseline_accuracy, required_steps, *, baseline_validation=None
-):
-    history = result.get("history", [])
-    if (
-        result.get("status") != "pilot_complete"
-        or len(history) != required_steps
-        or result.get("completed_steps") != required_steps
-        or any(row.get("step") != index for index, row in enumerate(history, 1))
-    ):
-        return False
-    health = opd.training_health(
-        history,
-        opd.OPDConfig(),
-        baseline_nll,
-        safety_policy=ValidationSafetyConfig()
-        if baseline_validation is not None
-        else TrainingSafetyConfig(),
-        baseline_accuracy=baseline_accuracy,
-        baseline_validation=baseline_validation,
-    )
-    return result.get("validation_status") == "completed" and not health["pause"]
-
-
-def select_pilot(
-    pilots, config, baseline_nll, baseline_accuracy, signature, *, baseline_validation=None
-):
-    """Seal the predeclared ranking against the complete measured pilot records."""
-    if set(pilots) != {str(rate) for rate in PILOT_LEARNING_RATES}:
-        raise ValueError("Complete both predeclared pilots before selecting a full recipe.")
-    required_steps = min(config.pilot_updates, config.optimizer_steps)
-    accepted = [
-        (float(rate), result)
-        for rate, result in pilots.items()
-        if _pilot_passes(
-            result,
-            baseline_nll,
-            baseline_accuracy,
-            required_steps,
-            baseline_validation=baseline_validation,
-        )
-    ]
-    decision = {
-        "status": "review_required",
-        "selected_learning_rate": None,
-        "signature": signature,
-        "pilot_results_sha256": hashlib.sha256(
-            json.dumps(pilots, sort_keys=True, allow_nan=False).encode()
-        ).hexdigest(),
-    }
-    if accepted:
-        rate, _ = min(
-            accepted,
-            key=lambda item: (
-                -item[1]["final_validation"]["strict_accuracy"],
-                item[1]["final_validation_reference_nll"],
-                item[0],
-            ),
-        )
-        decision.update(status="qualified_pilot", selected_learning_rate=rate)
-    return decision
-
-
-def _run_distillation(
-    state, *, sft_run_directory=None, run_directory=None, stage="pilot", config=None
-):
-    """Two predeclared pilots, then matched supervised/on-policy KD and final testing."""
-    if stage not in {"pilot", "full", *SINGLE_PILOT_PREFIXES}:
-        raise ValueError("Choose pilot, temperature_pilot, mixed_prefix_pilot, or full.")
-    mixed = stage == "mixed_prefix_pilot"
-    student_responses = MIXED_STUDENT_RESPONSES if mixed else None
-    if (
-        stage != "full"
-        and run_directory is not None
-        and (Path(run_directory) / "full_stage.json").exists()
-    ):
-        raise ValueError("This run has entered full training. Resume with RUN_STAGE = 'full'.")
-    if stage == "full" and run_directory is None:
-        raise ValueError("Set RESUME_RUN_DIRECTORY to the reviewed pilot folder.")
-    if stage == "full":
-        selection_path = Path(run_directory) / "selection.json"
-        if (
-            not selection_path.exists()
-            or json.loads(selection_path.read_text()).get("status") != "qualified_pilot"
-        ):
-            raise ValueError("Full training requires a qualified pilot selection.")
+def _run_stable_pilot(state, directory, sft_run_directory, config, safety):
     device, dtype = _runtime()
-    if device.type == "cuda" and state["profile"]["profile"] == "qwen38":
-        from src.qwen38.qualification import require_qualification
-
-        print("GPU qualification", require_qualification(state["root"], state["profile"]))
     _, checkpoint, evidence = resolve_profile_cold_start(
         state["root"], state["profile"], sft_run_directory
     )
     if evidence["splits"] != state["cold_splits"]:
         raise ValueError("Prepared cold-start splits differ from the verified SFT report.")
-    directory = (
-        Path(run_directory)
-        if run_directory
-        else new_directory(state["root"], "gkd_" + state["profile"]["profile"])
+    practice = state["splits"]["train"]
+    responses_per_update = config.accumulation_steps
+    if (
+        responses_per_update != 2 * STABLE_STUDENT_RESPONSES
+        or len(practice) != config.train_examples
+        or len(practice) % responses_per_update
+    ):
+        raise ValueError("Paired supervision requires complete groups of eight responses.")
+    paired_order = []
+    recovery = state.get("recovery_examples", {})
+    for offset in range(0, len(practice), responses_per_update):
+        questions = practice[offset : offset + STABLE_STUDENT_RESPONSES]
+        # Replace only the worked half so the rollout questions and prompts stay comparable.
+        worked = [recovery.get(row["example_id"], row) for row in questions]
+        paired_order.extend(questions + worked)
+    state = {**state, "splits": {**state["splits"], "train": paired_order}}
+    # Recovery must reproduce the same objective, question order, and starting weights.
+    signature = _specification(
+        state, directory, config, evidence["checkpoint_hashes"], kind=STABLE_STAGE, safety=safety
     )
-    directory.mkdir(parents=True, exist_ok=True)
     record_runtime(directory, device)
-    config = config or opd.OPDConfig(
-        eos_loss_mode="semantic_stop",
-        eos_token_ids=tuple(state["profile"]["eos_token_ids"]),
-        teacher_context="qwen3_5_nonthinking_v1"
-        if state["profile"]["profile"] == "qwen38"
-        else "qwen3_nonthinking_v1",
-        validation_interval=8,
-        checkpoint_interval=8,
-    )
-    if stage == "temperature_pilot":
-        # This follow-up changes teacher confidence from the recorded low-rate
-        # recipe. The full scheduler horizon remains config.optimizer_steps.
-        config = temperature_pilot_recipe(state["profile"], config)
-    elif mixed:
-        config = mixed_prefix_pilot_recipe(state["profile"], config)
-    parent_signature = _specification(
-        state,
-        directory,
-        config,
-        evidence["checkpoint_hashes"],
-        kind=stage if stage in SINGLE_PILOT_PREFIXES else "controlled_gkd",
-        student_responses_per_update=student_responses,
-    )
-    # Reserve enough for two retained snapshots plus an accepted one per arm,
-    # an atomic write, pilot alternatives and final student checkpoints.
-    parameter_bytes = sum(p.stat().st_size for p in checkpoint.glob("*.safetensors"))
-    snapshot_multiplier = 12 if stage in SINGLE_PILOT_PREFIXES else 32
-    storage_required = snapshot_multiplier * parameter_bytes + 4 * 2**30
+    if device.type == "cuda":
+        from src.qwen38.qualification import require_qualification
+
+        print("GPU model qualification", require_qualification(state["root"], state["profile"]))
+    parameter_bytes = sum(path.stat().st_size for path in checkpoint.glob("*.safetensors"))
+    storage_required = 12 * parameter_bytes + 4 * 2**30
     if shutil.disk_usage(directory).free < storage_required:
         raise RuntimeError(
-            f"Recovery storage needs approximately {storage_required / 2**30:.1f} GiB free. Check personal quota too."
+            f"Checkpoint recovery needs about {storage_required / 2**30:.1f} GiB free."
         )
     budget = SlurmBudget.from_environment()
     budget.require_time()
-    student = load_profile_student(state["profile"], device, checkpoint)
+    starter = load_profile_student(state["profile"], device, checkpoint)
     with isolated_evaluation_rng():
         baseline = evaluate_model(
-            student,
+            starter,
             state,
             state["splits"]["validation"],
             directory,
             "starting_sft_validation",
-            parent_signature,
+            signature,
             device,
             dtype,
             budget,
         )
         baseline_nll = sft.validation_loss(
-            student, state["splits"]["validation"], state["tokenizer"].pad_token_id, device, dtype
+            starter, state["splits"]["validation"], state["tokenizer"].pad_token_id, device, dtype
         )
-        opd.seed_everything(42)
-        diagnostics = []
-        for ex in state["splits"]["validation"][: config.diagnostic_examples]:
-            budget.require_time()
-            diagnostics.append(
-                profiled_sample(
-                    state,
-                    student,
-                    ex,
-                    directory=directory,
-                    device=device,
-                    dtype=dtype,
-                    max_new_tokens=config.max_response_length,
-                    stop_token_ids=state["profile"]["eos_token_ids"],
-                    policy_step=0,
-                )
-            )
-    del student
+    # The teacher's placement planner starts with free GPUs. Reload the small
+    # starting copy after loading the teacher, at the same precision as the student.
+    del starter
     opd.release_cuda_memory()
+    starting = sft.evaluation_summary(baseline, "starting_sft", "validation")
     write_json(
         directory / "starting_sft_metrics.json",
-        {"validation": baseline["scores"], "reference_nll": baseline_nll},
+        {
+            "validation": starting,
+            "reference_nll": baseline_nll,
+        },
     )
-    write_json(directory / "fixed_validation_trajectories.json", diagnostics)
+    budget.require_time()
     teacher = _load_teacher(state)
+    reference = None
     try:
-        # The new pilot compares student checkpoints. The frozen teacher
-        # already has a recorded generation benchmark for this recipe.
-        if not mixed:
-            # The teacher is scored under its non-thinking chat prefix, consistently
-            # with KD conditioning. Reference answers never enter generation inputs.
-            teacher_examples = teacher_evaluation_examples(state, state["splits"]["validation"])
-            teacher_validation = evaluate_model(
-                teacher,
-                state,
-                teacher_examples,
-                directory,
-                "teacher_validation",
-                parent_signature,
-                device,
-                dtype,
-                budget,
-            )
-            write_json(
-                directory / "teacher_readiness.json",
-                {
-                    "student_strict_accuracy": baseline["scores"]["strict"]["accuracy"],
-                    "teacher_strict_accuracy": teacher_validation["scores"]["strict"]["accuracy"],
-                    "teacher_exceeds_student": teacher_validation["scores"]["strict"]["accuracy"]
-                    > baseline["scores"]["strict"]["accuracy"],
-                },
-            )
-        pilots = (
-            json.loads((directory / "pilots.json").read_text())
-            if (directory / "pilots.json").exists()
-            else {}
+        budget.require_time()
+        reference = (
+            load_profile_student(state["profile"], device, checkpoint).requires_grad_(False).eval()
         )
-        rates_to_run = (
-            ()
-            if stage == "full"
-            else (
-                (config.learning_rate,) if stage in SINGLE_PILOT_PREFIXES else PILOT_LEARNING_RATES
+        if device.type == "cuda":
+            qualification = qualify_stable_update(
+                state, checkpoint, teacher, reference, config, device, dtype, budget
             )
-        )
-        for rate in rates_to_run:
-            budget.require_time()
-            recipe = replace(config, learning_rate=rate)
-            child = directory / f"pilot_lr_{rate:g}"
-            child.mkdir(exist_ok=True)
-            signature = _specification(
-                state,
-                child,
-                recipe,
-                evidence["checkpoint_hashes"],
-                kind="mixed_prefix_gkd" if mixed else "on_policy_gkd",
-                student_responses_per_update=student_responses,
-            )
-            context = make_context(
-                state,
-                child,
-                recipe,
-                signature,
-                checkpoint,
-                baseline,
-                baseline_nll,
-                device,
-                dtype,
-                diagnostics,
-                ValidationSafetyConfig(),
-            )
-            if mixed:
-                context["student_responses_per_update"] = student_responses
-            result = run_training_arm(
-                context,
-                "on_policy",
-                teacher,
-                stop_after_steps=min(config.pilot_updates, config.optimizer_steps),
-                recover_pause_validation=True,
-            )
-            pilots[str(rate)] = result
-            write_json(directory / "pilots.json", pilots)
-            if result["status"] == "walltime_paused":
-                return dict(directory=str(directory), status="walltime_paused", pilots=pilots)
-        if stage in SINGLE_PILOT_PREFIXES:
-            result = pilots[str(config.learning_rate)]
-            starting_validation = sft.evaluation_summary(baseline, "starting_sft", "validation")
-            passed = _pilot_passes(
-                result,
-                baseline_nll,
-                baseline["scores"]["strict"]["accuracy"],
-                min(config.pilot_updates, config.optimizer_steps),
-                baseline_validation=starting_validation,
-            )
-            gates = (
-                mixed_quality_gates(starting_validation, result.get("final_validation", {}))
-                if mixed
-                else {}
-            )
-            review = {
-                "directory": str(directory),
-                "status": "pilot_passed_review"
-                if passed and all(gates.values())
-                else "review_required",
-                "stage": stage,
-                "teacher_temperature": 1.0,
-                "learning_rate": 1e-6,
-                "completed_steps": result["completed_steps"],
-                "pilots": pilots,
-                "full_continuation": "Separate recipe review required.",
-            }
-            if mixed:
-                review.update(
-                    pilot_status=result["status"],
-                    student_responses_per_update=student_responses,
-                    reference_responses_per_update=config.accumulation_steps - student_responses,
-                    matches_starting_validation=gates,
-                )
-            write_json(directory / f"{stage}_review.json", review)
-            return review
-        selection = select_pilot(
-            pilots,
-            config,
-            baseline_nll,
-            baseline["scores"]["strict"]["accuracy"],
-            parent_signature,
-            baseline_validation=sft.evaluation_summary(baseline, "starting_sft", "validation"),
-        )
-        selection_path = directory / "selection.json"
-        if stage == "full":
-            saved_selection = json.loads(selection_path.read_text())
-            if saved_selection != selection or selection["status"] != "qualified_pilot":
-                raise ValueError(
-                    "Saved pilot selection differs from the measured qualifying recipe."
-                )
-            lock_path = directory / "full_stage.json"
-            if lock_path.exists() and json.loads(lock_path.read_text()) != selection:
-                raise ValueError("The full-stage recipe changed after continuation began.")
-            if not lock_path.exists():
-                write_json(lock_path, selection)
-        else:
-            write_json(selection_path, selection)
-        if stage == "pilot" or selection["selected_learning_rate"] is None:
-            opd.export_report(
-                state["root"],
-                directory,
-                {**selection, "signature": parent_signature},
-                report_name=f"report_pilots_{len(pilots)}",
-            )
-            return dict(directory=str(directory), pilots=pilots, **selection)
-        rate = selection["selected_learning_rate"]
-        recipe = replace(config, learning_rate=rate)
-        results = {}
-        for arm, child in (
-            ("on_policy", directory / f"pilot_lr_{rate:g}"),
-            ("supervised_kd", directory / "supervised_kd"),
-        ):
-            child.mkdir(exist_ok=True)
-            signature = _specification(
-                state,
-                child,
-                recipe,
-                evidence["checkpoint_hashes"],
-                kind="on_policy_gkd" if arm == "on_policy" else "supervised_kd_control",
-            )
-            context = make_context(
-                state,
-                child,
-                recipe,
-                signature,
-                checkpoint,
-                baseline,
-                baseline_nll,
-                device,
-                dtype,
-                diagnostics,
-                ValidationSafetyConfig(),
-            )
-            results[arm] = run_training_arm(context, arm, teacher, recover_pause_validation=True)
-            write_json(directory / "training_results.json", results)
-            if results[arm]["status"] != "completed":
-                return dict(
-                    directory=str(directory), status=results[arm]["status"], results=results
-                )
-        evaluations = {}
-        cases = [("original_student", None), ("starting_sft", checkpoint)] + [
-            (
-                arm,
-                Path(result["resume_snapshot"]) / "student"
-                if result.get("resume_snapshot")
-                else (
-                    directory
-                    / (f"pilot_lr_{rate:g}" if arm == "on_policy" else arm)
-                    / "checkpoints"
-                    / arm
-                ),
-            )
-            for arm, result in results.items()
-        ]
-        for name, location in cases:
-            budget.require_time()
-            student = load_profile_student(state["profile"], device, location)
-            evaluations[name] = evaluate_model(
-                student,
-                state,
-                state["splits"]["primary_test"],
-                directory,
-                "primary_" + name,
-                parent_signature + name,
-                device,
-                dtype,
-                budget,
-            )
-            del student
-            opd.release_cuda_memory()
-        teacher_test = teacher_evaluation_examples(state, state["splits"]["primary_test"])
-        evaluations["teacher"] = evaluate_model(
-            teacher,
+            write_json(directory / "stable_gpu_check.json", qualification)
+            print("Stable-OPD disposable GPU update passed.", flush=True)
+        context = make_context(
             state,
-            teacher_test,
             directory,
-            "primary_teacher",
-            parent_signature,
+            config,
+            signature,
+            checkpoint,
+            baseline,
+            baseline_nll,
             device,
             dtype,
-            budget,
+            safety=safety,
         )
-        comparisons = {
-            name: opd.paired_accuracy_difference(evaluations["starting_sft"], evaluations[name])
-            for name in ("supervised_kd", "on_policy")
-        }
-        write_json(directory / "paired_comparisons.json", comparisons)
-        final = dict(
-            signature=parent_signature,
-            status="completed",
-            selected_learning_rate=rate,
-            metrics={name: evaluation["scores"] for name, evaluation in evaluations.items()},
-            paired_comparisons=comparisons,
+        context["student_responses_per_update"] = STABLE_STUDENT_RESPONSES
+        result = run_training_arm(
+            context,
+            "on_policy",
+            teacher,
+            reference=reference,
+            stop_after_steps=config.pilot_updates,
+            recover_pause_validation=True,
         )
-        write_json(directory / "final_results.json", final)
-        opd.export_report(state["root"], directory, final)
-        return dict(directory=str(directory), **final)
     finally:
-        del teacher
+        del reference, teacher
         opd.release_cuda_memory()
 
+    history = result["history"]
+    gates = starting_quality_gates(starting, history[-1] if history else {}, baseline_nll)
+    verified = (
+        result["status"] == "pilot_complete"
+        and result["completed_steps"] == config.pilot_updates
+        and result["validation_status"] == "completed"
+        and not result["health"]["pause"]
+        and all(gates.values())
+    )
+    return {
+        **result,
+        "directory": str(directory),
+        "stage": STABLE_STAGE,
+        "pilot_status": result["status"],
+        "status": (
+            "walltime_paused"
+            if result["status"] == "walltime_paused"
+            else "pilot_passed_review"
+            if verified
+            else "review_required"
+        ),
+        "matches_starting_validation": gates,
+    }
 
-def run_distillation(
-    state, *, sft_run_directory=None, run_directory=None, stage="pilot", config=None
-):
-    """Publish parent status and small evidence even when an allocation ends."""
-    from src.opd_experiment import WalltimePause
 
-    if stage == "full" and run_directory is None:
-        raise ValueError("Set RESUME_RUN_DIRECTORY to the reviewed pilot folder.")
+def run_stable_opd_pilot(state, *, sft_run_directory=None, run_directory=None):
+    """Run the single guarded follow-up and publish evidence even on a walltime pause."""
+    config = stable_pilot_recipe(state["profile"])
+    safety = stable_safety_policy()
     directory = (
-        Path(run_directory)
-        if run_directory
-        else new_directory(
-            state["root"],
-            SINGLE_PILOT_PREFIXES.get(stage, "gkd_") + state["profile"]["profile"],
-        )
+        Path(run_directory) if run_directory else new_directory(state["root"], "gkd_stable_opd")
     )
     specification_path = directory / "experiment.json"
-    if specification_path.is_file():
-        saved_kind = json.loads(specification_path.read_text()).get("kind")
-        if stage != saved_kind and ({stage, saved_kind} & SINGLE_PILOT_PREFIXES.keys()):
-            raise ValueError("Use a separate run directory for each pilot recipe.")
+    if (
+        specification_path.is_file()
+        and json.loads(specification_path.read_text())["kind"] != STABLE_STAGE
+    ):
+        raise ValueError("Use a separate run directory for the Stable-OPD objective.")
+    if directory.is_dir() and not specification_path.is_file() and any(directory.iterdir()):
+        raise ValueError("A new Stable-OPD run needs an empty run directory.")
+    failure_path = directory / "stage_failure.json"
+    if failure_path.is_file() and json.loads(failure_path.read_text())["status"] != "interrupted":
+        raise ValueError("Review the recorded failure before starting a fresh pilot.")
     directory.mkdir(parents=True, exist_ok=True)
     try:
-        result = _run_distillation(
-            state,
-            sft_run_directory=sft_run_directory,
-            run_directory=directory,
-            stage=stage,
-            config=config,
-        )
+        result = _run_stable_pilot(state, directory, sft_run_directory, config, safety)
     except WalltimePause:
-        result = {"directory": str(directory), "status": "walltime_paused"}
-    except (KeyboardInterrupt, RuntimeError, ValueError, OSError) as error:
+        result = {"directory": str(directory), "stage": STABLE_STAGE, "status": "walltime_paused"}
+    except (KeyboardInterrupt, RuntimeError, ValueError, OSError, FloatingPointError) as error:
         write_json(
-            directory / "stage_failure.json",
+            failure_path,
             {
                 "status": "interrupted" if isinstance(error, KeyboardInterrupt) else "failed",
                 "error_type": type(error).__name__,
@@ -1037,14 +862,11 @@ def run_distillation(
             },
         )
         raise
+    if failure_path.exists():  # An interrupted attempt recovered successfully.
+        failure_path.unlink()
     write_json(directory / "stage_status.json", result)
-    from src.opd_plots import plot_pipeline_run
-
-    plot_pipeline_run(directory)
     specification = (
-        json.loads((directory / "experiment.json").read_text())
-        if (directory / "experiment.json").exists()
-        else {}
+        json.loads(specification_path.read_text()) if specification_path.exists() else {}
     )
     try:
         opd.export_report(

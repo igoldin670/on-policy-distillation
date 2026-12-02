@@ -1,8 +1,4 @@
-"""Notebook 04 orchestration helpers. Importing this module loads no model weights.
-
-The notebook keeps the optimizer loop visible. These helpers isolate artifact
-checks, data-independent tensor operations, restart state, and report packaging.
-"""
+"""Distillation losses, checkpoint verification, and report packaging."""
 
 from __future__ import annotations
 
@@ -33,6 +29,7 @@ from src.utils import (
 TEACHER_ID = "Qwen/Qwen3-32B"
 TEACHER_REVISION = "9216db5781bf21249d130ec9da846c4624c16137"
 TEACHER_WEIGHT_BYTES = 65_535_751_214
+STABLE_REFERENCE_KL_WEIGHT = 1.0
 
 
 @dataclass(frozen=True)
@@ -349,6 +346,21 @@ def trajectory_tensors(trajectory, device, *, context="student"):
     return ids, torch.ones_like(ids)
 
 
+def frozen_response_logits(model, sequence_ids, attention_mask, prompt_length, device, dtype):
+    """Return detached response scores and release the full sequence tensor."""
+    import torch
+
+    with torch.no_grad(), precision_context(device, dtype):
+        logits = model(
+            input_ids=sequence_ids, attention_mask=attention_mask, use_cache=False
+        ).logits
+        return (
+            response_prediction_logits(logits, sequence_ids, prompt_length)
+            .to(device, copy=True)
+            .contiguous()
+        )
+
+
 def trajectory_response_logits(student, teacher, trajectory, device, dtype, config):
     """Model-specific prompts, followed by identical sampled response IDs/prefixes."""
     import torch
@@ -369,18 +381,9 @@ def trajectory_response_logits(student, teacher, trajectory, device, dtype, conf
     ):
         raise ValueError("Teacher and student response tokens differ.")
     teacher.eval()
-    with torch.no_grad(), precision_context(device, dtype):
-        teacher_logits = teacher(
-            input_ids=teacher_sequence_ids, attention_mask=teacher_attention_mask, use_cache=False
-        ).logits
-        # Accelerate dispatches the frozen teacher's layers across the visible
-        # GPUs. Only aligned response scores are needed on the student's device.
-        teacher_response_logits = (
-            response_prediction_logits(teacher_logits, teacher_sequence_ids, teacher_prompt_length)
-            .to(device, copy=True)
-            .contiguous()
-        )
-    del teacher_logits
+    teacher_response_logits = frozen_response_logits(
+        teacher, teacher_sequence_ids, teacher_attention_mask, teacher_prompt_length, device, dtype
+    )
     with precision_context(device, dtype):
         student_logits = student(
             input_ids=complete_sequence_ids, attention_mask=attention_mask, use_cache=False
@@ -436,6 +439,138 @@ def backward_opd_group(
         "eos_stops": sum(t["ended_with_eos"] for t in trajectories),
         "examples": len(trajectories),
         "token_limit_stops": sum(t["hit_token_limit"] for t in trajectories),
+    }
+
+
+def reference_kl_loss(student_logits, reference_logits, chunk_size):
+    """Mean KL(current student || frozen start) over aligned response positions."""
+    import torch
+    from torch.utils.checkpoint import checkpoint
+
+    if (
+        student_logits.ndim != 3
+        or student_logits.shape[0] != 1
+        or student_logits.shape != reference_logits.shape
+        or student_logits.shape[1] == 0
+    ):
+        raise ValueError("Reference KL needs identical nonempty [1, response, vocabulary] logits.")
+    if type(chunk_size) is not int or chunk_size < 1:
+        raise ValueError("Reference KL chunk size must be a positive integer.")
+
+    def chunk_sum(current, starting):
+        log_p = current.float().log_softmax(-1)
+        log_p0 = starting.float().log_softmax(-1)
+        return (log_p.exp() * (log_p - log_p0)).sum()
+
+    loss_sum = student_logits.new_zeros((), dtype=torch.float32)
+    for current, starting in zip(
+        student_logits.split(chunk_size, dim=1),
+        reference_logits.detach().split(chunk_size, dim=1),
+        strict=True,
+    ):
+        loss_sum = loss_sum + checkpoint(chunk_sum, current, starting, use_reentrant=False)
+    loss = loss_sum / student_logits.shape[1]
+    if not torch.isfinite(loss) or float(loss.detach()) < -1e-5:
+        raise FloatingPointError("Invalid reference KL; the update must stop.")
+    return loss
+
+
+def backward_stable_group(
+    student,
+    teacher,
+    reference,
+    sampled,
+    worked,
+    device,
+    dtype,
+    config,
+    scaler,
+    *,
+    policy_step,
+    pad_token_id,
+    eos_token_id,
+    before_trajectory,
+):
+    """Accumulate one equally weighted sampled/complete-solution update."""
+    if not sampled or len(sampled) != len(worked):
+        raise ValueError("Stable-OPD needs equal nonempty sampled and worked halves.")
+    if any(row["policy_step"] != policy_step for row in sampled):
+        raise ValueError("Rollouts must come from the current, unchanged student policy.")
+    if (
+        student is teacher
+        or student is reference
+        or teacher is reference
+        or any(model.training for model in (teacher, reference))
+        or any(
+            p.requires_grad or p.grad is not None
+            for model in (teacher, reference)
+            for p in model.parameters()
+        )
+    ):
+        raise ValueError("Stable-OPD needs separate frozen teacher and starting student models.")
+    if eos_token_id not in config.eos_token_ids or any(
+        row["input_ids"][-1] != eos_token_id or row["labels"][-1] != eos_token_id for row in worked
+    ):
+        raise ValueError("Each worked solution must supervise the genuine end token.")
+
+    denominator = len(sampled) + len(worked)
+    teacher_total = reference_total = supervised_total = 0.0
+    for trajectory in sampled:
+        before_trajectory()
+        ids, mask = trajectory_tensors(trajectory, device)
+        if ids.shape[1] > config.max_sequence_length:
+            raise ValueError("Frozen student sequence exceeds the configured budget.")
+        starting_logits = frozen_response_logits(
+            reference, ids, mask, trajectory["prompt_length"], device, dtype
+        )
+        current_logits, teacher_logits = trajectory_response_logits(
+            student, teacher, trajectory, device, dtype, config
+        )
+        teacher_loss = forward_kl_loss(
+            current_logits,
+            teacher_logits,
+            teacher_temperature=config.teacher_temperature,
+            chunk_size=config.kl_chunk_size,
+            eos_token_ids=config.eos_token_ids,
+        )
+        drift_loss = reference_kl_loss(current_logits, starting_logits, config.kl_chunk_size)
+        scaler.scale(
+            (teacher_loss + STABLE_REFERENCE_KL_WEIGHT * drift_loss) / denominator
+        ).backward()
+        teacher_total += float(teacher_loss.detach())
+        reference_total += float(drift_loss.detach())
+        del current_logits, teacher_logits, starting_logits, teacher_loss, drift_loss
+
+    worked_tokens = []
+    for example in worked:
+        before_trajectory()
+        batch = {
+            key: value.to(device)
+            for key, value in collate_examples([example], pad_token_id).items()
+        }
+        with precision_context(device, dtype):
+            loss_sum, count = response_loss_sum(student, batch)
+        scaler.scale(loss_sum / (count * denominator)).backward()
+        supervised_total += float(loss_sum.detach()) / count
+        worked_tokens.append(count)
+
+    lengths = [row["response_length"] for row in sampled] + worked_tokens
+    flags = [row["hit_token_limit"] for row in sampled]
+    return {
+        "loss": (teacher_total + STABLE_REFERENCE_KL_WEIGHT * reference_total + supervised_total)
+        / denominator,
+        "teacher_kl": teacher_total / len(sampled),
+        "reference_kl": reference_total / len(sampled),
+        "supervised_ce": supervised_total / len(worked),
+        "response_tokens": sum(lengths),
+        "response_lengths": lengths,
+        "examples": denominator,
+        "student_responses": len(sampled),
+        "reference_responses": len(worked),
+        "recovery_examples": sum("recovery_prefix_tokens" in example for example in worked),
+        "response_limit_flags": flags,
+        "token_limit_stops": sum(flags),
+        "eos_stops": sum(row["ended_with_eos"] for row in sampled),
     }
 
 
@@ -578,6 +713,7 @@ def experiment_signature(
     *,
     model_profile=None,
     student_responses_per_update=None,
+    objective=None,
 ):
     import hashlib
 
@@ -597,6 +733,8 @@ def experiment_signature(
         specification["model_profile"] = model_profile
     if student_responses_per_update is not None:
         specification["student_responses_per_update"] = student_responses_per_update
+    if objective is not None:
+        specification["objective"] = objective
     return hashlib.sha256(
         json.dumps(specification, sort_keys=True, allow_nan=False).encode()
     ).hexdigest()
@@ -864,6 +1002,8 @@ def export_report(root, directory, manifest, *, report_name="report"):
         # optimizer tensors remain outside the small report archive.
         comparison = directory / "eos_comparison"
         arm_files = list(comparison.glob("*/*"))
+        for name in ("resume.json", "SHA256SUMS.json"):
+            arm_files.extend(directory.glob(f"resume/*/step_*/{name}"))
         for child in list(directory.glob("pilot_lr_*")) + [directory / "supervised_kd"]:
             arm_files.extend(child.glob("*"))
             arm_files.extend(child.glob("resume/*/step_*/resume.json"))

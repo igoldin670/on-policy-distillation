@@ -1,7 +1,156 @@
 # Release validation
 
-Reviewed November 17, 2026. The active experiment uses the pinned `qwen38` profile.
-Historical GPU measurements remain linked from the notebook evidence directories.
+## Research checkpoint · December 1, 2026
+
+The offline suite passed 194 tests, lint and format checks, and notebook
+schema, equation, asset, and HTML checks. Clean kernels replayed 02 and
+inspected 03, 04, and 05. Local replay verified the saved response metrics,
+all six December training logs, the recorded prompt IDs, and source archive
+inventories. [Compact checkpoint evidence](notebooks/assets/04_on_policy_distillation/recorded_december_checkpoint.json)
+
+The archived November 17 Colab report contains a frozen Qwen3.8 teacher
+evaluation. On the same 64 questions, the teacher produced 55 strict matches,
+58 correctly formatted answers, 45 exploratory prose numeric matches, and
+6 caps. The supervised student produced 17 strict matches, 56 correctly
+formatted answers, 17 prose matches, and 8 caps. The two checkers use separate
+extraction rules, so their counts can differ. Local replay reproduced each
+count and matched all 64 archived teacher prompt token sequences to the new
+benchmark. The fresh Amarel benchmark is pending at this checkpoint.
+[Benchmark script](scripts/benchmark_teacher.py)
+
+## Recovery pilot · December 1, 2026
+
+The first recovery pilot substituted four checked corrections for ordinary worked
+solutions on the same training questions. The question and the saved failed
+prefix are masked from the supervised targets. The labels start at the
+correction and include the true end token.
+
+An offline audit reconstructed all four prefixes from the paired pilot's
+checksummed report. Their numeric answers match the pinned GSM8K labels, and
+the corrections use 68 to 76 tokens including the end token. The rollout
+question order, all 64 validation rows, and both reserved test splits matched
+the comparison. The tiny-model test exercised a recovery example through
+training, checkpointing, and an exact interrupted resume.
+
+All 194 CPU tests, Ruff, notebook rendering, and clean-kernel inspection passed
+before the GPU run. On two Amarel A100 40 GB GPUs, the disposable update passed
+and Notebook 04 completed eight updates and both validation passes. The report
+inventory verified 82 files. The audit verified all 64 training records and
+matched the first four sampled trajectories with the paired pilot.
+
+| Same 64 validation questions | Strict matches | Correct format | Capped | Newly capped | Reference NLL |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Notebook 03 starting student | 17 | 56 | 8 | 0 | 0.7755 |
+| Four reviewed recovery examples, update 4 | 16 | 55 | 9 | 3 | 0.7741 |
+| Four reviewed recovery examples, update 8 | 17 | 55 | 9 | 3 | 0.7725 |
+| Eight reviewed recovery examples, update 4 | 17 | 55 | 9 | 3 | 0.7743 |
+| Eight reviewed recovery examples, update 8 | 17 | 54 | 10 | 5 | 0.7727 |
+
+Sampled training cap stops fell from 4/32 with paired supervision to 1/32
+with recovery examples. The four-example pilot still missed the validation
+format and new-cap gates, so Notebook 03 remained the accepted checkpoint.
+
+A frozen check used each of the four exact training mistake prefixes. With
+the correct continuation supplied one token at a time, mean correction NLL
+fell from 1.378 to 1.293 across the four examples, with a reduction on each.
+With greedy continuation from the same prefixes, both checkpoints produced
+zero correct strict answers and three token-limit stops. Higher scores on
+a guided solution did not translate into finishing that solution unaided.
+These are training-context checks. Held-out evaluation stays reserved.
+
+The wider recovery comparison kept the original four examples and added four
+reviewed prefixes from other sampled training responses that ended with wrong
+answers. The loss weights, starting checkpoint, and evaluation protocol matched
+the first recovery run. A checksummed export reproduced all 64 training records,
+the opening four sampled responses, and all saved validation scores.
+The pilot finished all eight updates with finite losses and 2/32 sampled
+training caps. It missed the same two validation gates. Validation responses
+included repeated weight doubling, repeated fare arithmetic, and a cycle between
+one and seven chapters. The accepted checkpoint stayed at the supervised start.
+
+A read-only A100 probe replayed the five newly capped questions on both
+checkpoints. BF16 reproduced every archived token ID. Keeping the same prompts,
+weights, greedy decoder, and cap, FP32 changed which answers stopped.
+
+| Five selected validation questions | BF16 caps | FP32 caps |
+| :--- | ---: | ---: |
+| Notebook 03 starting student | 0 | 2 |
+| Eight-example recovery pilot, update 8 | 5 | 3 |
+
+The fixed BF16 comparison shows deterioration after the update. The probe
+also shows that two of the same questions could loop before training when
+decoded in FP32. This post-hoc subset measures precision sensitivity and does
+not estimate performance across the validation set. The raw outputs are in
+`precision_probe.json` alongside the wider run report.
+
+| Local report run | SHA-256 of the report ZIP |
+| :--- | :--- |
+| `gkd_stable_opd_20261201T184123826824Z` | `150385c39af5474a482493cd77ac46b30e487f23475a8a907ae4f0b47005b753` |
+| `gkd_stable_opd_20261201T191751873733Z` | `886d11c42b779fc5e71288d9a29c30fca3ba0d48d7ac5325871d151b0b4f1c22` |
+
+## Same-question supervision and repetition · December 1, 2026
+
+On two Amarel A100 40 GB GPUs, the first Stable-OPD pilot and three follow-up
+pilots each completed eight updates and validation. The archived reports matched
+the starting checkpoint, baseline responses, sampled question order, first four
+sampled trajectories, and evaluation settings. The audit replayed the saved
+answer checks and verified all 64 training records per pilot.
+
+| Same 64 questions | Strict matches | Correct format | Token-limit stops | Newly capped |
+| :--- | ---: | ---: | ---: | ---: |
+| Notebook 03 starting student | 17 | 56 | 8 | 0 |
+| Different-question supervision, reference weight 1 | 17 | 54 | 10 | 4 |
+| Same-question supervision, reference weight 1 | 18 | 56 | 8 | 3 |
+| Same-question supervision, reference weight 16 | 17 | 55 | 9 | 3 |
+| Same-question supervision, smaller step size | 17 | 55 | 9 | 2 |
+
+The frozen probe scored 80 positions from four saved failure trajectories
+against each of three checkpoints. At three of four first divergence positions,
+the starting student tied the competing tokens under BF16 prefix scoring.
+On the weightlifting question, favoring “per hand” over “in total” led into
+repeated doubling. Every follow-up still capped this answer. Three newly
+capped responses repeated before printing a final answer after the paired
+pilot. The model-selection gate kept the starting checkpoint for all four
+pilots. Notebook 04 reproduces the paired trial with weight 1 and learning
+rate `1e-6`, which had the best aggregate validation counts. The comparisons
+used one training seed.
+
+The checksummed diagnostic and run archives are saved under the local `results/`
+directory. The follow-up runs used Amarel's compute-node scratch after the
+home quota blocked a new file. All three disposable GPU checks passed. One
+follow-up changed the reference weight from 1 to 16. The smaller-step run used
+reference weight 1 and changed the learning rate from `1e-6` to `1e-7`. Each
+report captures that trial's source and signed recipe.
+
+## Stable-OPD follow-up · November 29, 2026
+
+Notebook 04 now opens in CPU inspection mode and has one training recipe.
+Historical runs, recorded outputs, and checkpoint inventories are preserved.
+
+- The CPU tests checked the combined loss and parameter gradients against a
+  dense calculation. They checked detached teacher and reference weights and
+  genuine EOS supervision on worked solutions.
+- A tiny randomly initialized hybrid model resumed after a simulated walltime
+  pause during a rollout group. Its weights, optimizer, scheduler, RNG, and
+  trajectory records exactly matched an uninterrupted run.
+- The stricter guard requested a pause at update 8 when replaying the recorded
+  mixed-pilot metrics. The original guard requested a pause at 12. Promotion
+  also catches a newly capped question when the total cap count stays the same.
+- Pinned data inspection reproduced all 1,024 ordered practice questions,
+  the same 64 validation questions, and the reserved 256-question test split.
+  All 32 worked solutions scheduled for the pilot retain their real end token.
+- The frozen-probe preparation verified the report and aligned 261 positions
+  in 16 saved responses. The model-scoring stage requires the archived
+  checkpoints on Amarel and a GPU allocation.
+- The Python 3.11 QA runs reported 193 tests passing with Transformers 5.3.0
+  and 191 tests with two new-architecture skips under Transformers 4.57.6.
+  Both passed lint, formatting, schema, HTML, link, equation, and asset checks.
+  Clean kernels replayed 02, inspected both 03 profiles, and inspected the
+  active 04 and 05 in the new-model environment.
+
+The local checks established loss, recovery, and checkpoint protection before
+the Amarel tests on December 1.
+[Run guide](FINAL_RUN.md)
 
 ## November 17 Colab execution and artifact preservation
 
@@ -45,10 +194,10 @@ and HTML export. Clean-kernel CPU inspection of the current Qwen3.8-profile 03 a
 04 notebooks also passed. Local Markdown links and all 16 moved-file hashes were
 checked again after organization.
 
-## What is implemented
+## Original staged workflow
 
-The same profile-aware SFT and KD paths support notebook execution and CPU tests.
-The new workflow includes a reference-prefix KD control, two fixed learning-rate
+The original profile-aware SFT and KD paths support notebook execution and CPU tests.
+That workflow included a reference-prefix KD control, two fixed learning-rate
 pilots, quality pauses, atomic recovery, deferred held-out testing, and recursive
 source provenance. The mathematical correspondence is recorded in
 [PAPER_ALIGNMENT.md](PAPER_ALIGNMENT.md).
@@ -214,7 +363,7 @@ frozen GPU diagnostic retains its own source and measurements.
 
 ## Mixed-prefix pilot
 
-The active Notebook 04 defaults to CPU inspection. The saved notebook archive
+At the time of the mixed-prefix run, Notebook 04 defaulted to CPU inspection. The saved notebook archive
 retains the original training code and outputs. The mixed recipe preserves the
 temperature-1.0 optimizer settings, uses four sampled responses and four worked
 solutions per update, and measures validation every four updates until update 16.
@@ -229,5 +378,4 @@ On November 28, 2026, a two-A100 Amarel run reached update 12 and paused on
 the validation cap and format guards. The four checkpoints used the same 64
 questions. The source report passed 91 checksum checks. See the [recorded
 counts](notebooks/assets/04_on_policy_distillation/recorded_mixed_prefix.json)
-for the comparison and the [run guide](FINAL_RUN.md#planned-stable-opd-follow-up)
-for the proposed direct supervised loss experiment.
+for the comparison and the [run guide](FINAL_RUN.md) for the current follow-up.

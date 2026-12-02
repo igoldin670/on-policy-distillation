@@ -18,6 +18,7 @@ import torch
 
 from src.evaluation import rescore_response_rows
 from src.opd_diagnostics import probe_checkpoint_set, stopping_statistics
+from src.pipeline import stable_safety_policy
 from src.repetition_diagnostics import (
     prepare_repetition_diagnostic,
     repetition_boundaries,
@@ -29,6 +30,8 @@ from src.training_safety import (
     ValidationSafetyConfig,
     accept_checkpoint,
     assess_training_safety,
+    newly_capped_questions,
+    starting_quality_gates,
 )
 from src.utils import sha256_file, verify_inventory, write_inventory, write_json
 
@@ -61,6 +64,61 @@ class ValidationGuardTests(unittest.TestCase):
             with self.subTest(metric=metric):
                 health = self.assess(passing | {field: value})
                 self.assertIn(metric, [reason["metric"] for reason in health["reasons"]])
+
+    def test_tighter_guard_pauses_recorded_mixed_run_at_update_eight(self):
+        path = (
+            fixtures.ROOT / "notebooks/assets/04_on_policy_distillation/recorded_mixed_prefix.json"
+        )
+        rows = json.loads(path.read_text())["validation"]["checkpoints"]
+        starting = BASELINE | {"strict_accuracy": 17 / 64}
+        for policy, first_pause in ((ValidationSafetyConfig(), 12), (stable_safety_policy(), 8)):
+            for row in rows[1:]:
+                record = {
+                    "validation_reference_nll": 1.0,
+                    "generated_validation": {
+                        "questions": 64,
+                        "strict_accuracy": row["strict_matches"] / 64,
+                        "format_compliance": row["formatted_answers"] / 64,
+                        "token_limit_stops": row["token_limit_stops"],
+                    },
+                }
+                assessed = assess_training_safety(
+                    [record], 1.0, 17 / 64, policy, baseline_validation=starting
+                )
+                self.assertEqual(assessed["pause"], row["update"] >= first_pause)
+
+    def test_promotion_rejects_new_caps_even_when_total_count_is_unchanged(self):
+        start = BASELINE | {"strict_accuracy": 17 / 64}
+        before = {
+            "rows": [
+                dict(
+                    example_id=f"q{index}",
+                    prompt_token_ids=[index],
+                    expected_answer="5",
+                    hit_token_limit=stopped_by_cap,
+                )
+                for index, stopped_by_cap in enumerate((True, False))
+            ]
+        }
+        after = copy.deepcopy(before)
+        after["rows"][0]["hit_token_limit"] = False
+        after["rows"][1]["hit_token_limit"] = True
+        regressions = newly_capped_questions(before, after)
+        self.assertEqual(regressions, ["q1"])
+        record = {
+            "generated_validation": start,
+            "newly_capped_example_ids": regressions,
+            "validation_reference_nll": 1.0,
+        }
+        gates = starting_quality_gates(start, record, 1.0)
+        self.assertEqual([name for name, passes in gates.items() if not passes], ["no_new_caps"])
+        record["newly_capped_example_ids"] = newly_capped_questions(before, before)
+        self.assertTrue(all(starting_quality_gates(start, record, 1.0).values()))
+        record["validation_reference_nll"] = -math.inf
+        self.assertFalse(starting_quality_gates(start, record, 1.0)["reference_nll"])
+        after["rows"][1]["prompt_token_ids"] = [0]
+        with self.assertRaisesRegex(ValueError, "identity changed"):
+            newly_capped_questions(before, after)
 
     def test_exact_five_percentage_point_boundaries_pass(self):
         baseline = {"questions": 100, "token_limit_stops": 10, "format_compliance": 0.90}

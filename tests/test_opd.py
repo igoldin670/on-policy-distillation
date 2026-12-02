@@ -43,6 +43,7 @@ from src.opd import (
     append_trajectories,
     backward_opd_group,
     backward_sft_group,
+    backward_stable_group,
     cuda_preflight,
     experiment_signature,
     export_report,
@@ -50,6 +51,7 @@ from src.opd import (
     load_student,
     optimizer_update,
     read_resume,
+    reference_kl_loss,
     release_cuda_memory,
     resolve_cold_start,
     restore_training_state,
@@ -157,6 +159,103 @@ def trajectory(index=0, response=(3, 4, 1), policy_step=0):
 
 
 class KLTests(unittest.TestCase):
+    def test_stable_group_matches_dense_losses_and_gradients(self):
+        student = tiny_model(49).train()
+        dense_student = copy.deepcopy(student)
+        teacher = tiny_model(70).requires_grad_(False).eval()
+        reference = tiny_model(42).requires_grad_(False).eval()
+        sampled = [trajectory(0), trajectory(1, response=(3, 1))]
+        worked = [example(2), example(3, response=(4, 1))]
+        config = tiny_config(
+            teacher_temperature=0.7, eos_loss_mode="semantic_stop", kl_chunk_size=2
+        )
+        metrics = backward_stable_group(
+            student,
+            teacher,
+            reference,
+            sampled,
+            worked,
+            "cpu",
+            None,
+            config,
+            torch.amp.GradScaler("cuda", enabled=False),
+            policy_step=0,
+            pad_token_id=1,
+            eos_token_id=1,
+            before_trajectory=lambda: None,
+        )
+
+        def aligned(model, ids, offset):
+            # Direct slicing here independently checks the one-token causal shift.
+            return model(torch.tensor([ids]), use_cache=False).logits[0, offset - 1 : -1]
+
+        def grouped(probs):
+            words = [token for token in range(probs.shape[-1]) if token not in (1, 5)]
+            return torch.cat([probs[:, words], probs[:, [1, 5]].sum(-1, keepdim=True)], dim=-1)
+
+        losses = []
+        for row in sampled:
+            response = row["response_token_ids"]
+            current = aligned(dense_student, row["complete_sequence_ids"], row["prompt_length"])
+            start = aligned(reference, row["complete_sequence_ids"], row["prompt_length"])
+            teacher_context = row["teacher_prompt_token_ids"]
+            target = aligned(teacher, teacher_context + response, len(teacher_context))
+            current_grouped = grouped(current.softmax(-1))
+            target_grouped = grouped((target / config.teacher_temperature).softmax(-1))
+            distillation = torch.nn.functional.kl_div(
+                current_grouped.log(), target_grouped, reduction="batchmean"
+            )
+            drift = torch.nn.functional.kl_div(
+                start.log_softmax(-1),
+                current.log_softmax(-1),
+                log_target=True,
+                reduction="batchmean",
+            )
+            losses.append(distillation + drift)
+        for row in worked:
+            logits = aligned(dense_student, row["input_ids"], row["prompt_length"])
+            targets = torch.tensor(row["labels"][row["prompt_length"] :])
+            losses.append(torch.nn.functional.cross_entropy(logits, targets))
+        expected = torch.stack(losses).mean()
+        expected.backward()
+        self.assertEqual(metrics["response_lengths"], [3, 2, 3, 2])
+        self.assertEqual(metrics["response_limit_flags"], [False, False])
+        self.assertAlmostEqual(metrics["loss"], expected.item(), places=6)
+        for actual, wanted in zip(student.parameters(), dense_student.parameters(), strict=True):
+            torch.testing.assert_close(actual.grad, wanted.grad, rtol=2e-5, atol=1e-7)
+        self.assertTrue(
+            all(p.grad is None for model in (teacher, reference) for p in model.parameters())
+        )
+
+        worked[0]["labels"][-1] = -100
+        with self.assertRaisesRegex(ValueError, "genuine end token"):
+            backward_stable_group(
+                student,
+                teacher,
+                reference,
+                sampled,
+                worked,
+                "cpu",
+                None,
+                config,
+                torch.amp.GradScaler("cuda", enabled=False),
+                policy_step=0,
+                pad_token_id=1,
+                eos_token_id=1,
+                before_trajectory=lambda: None,
+            )
+
+    def test_reference_kl_matches_start_and_detaches_its_target(self):
+        starting = torch.tensor([[[0.5, -0.5]]], requires_grad=True)
+        current = starting.detach().clone().requires_grad_(True)
+        loss = reference_kl_loss(current, starting, 1)
+        self.assertEqual(loss.item(), 0.0)
+        loss.backward()
+        self.assertIsNone(starting.grad)
+        torch.testing.assert_close(current.grad, torch.zeros_like(current))
+        with self.assertRaises(FloatingPointError):
+            reference_kl_loss(torch.full_like(current, float("nan")), starting, 1)
+
     def test_direction_and_entropy_term(self):
         teacher = torch.tensor([[[0.8, 0.15, 0.05]]])
         student = torch.tensor([[[0.1, 0.7, 0.2]]])
@@ -819,12 +918,6 @@ class CorrectedContextTests(unittest.TestCase):
         result = training_health(warning, config, 1.0)
         self.assertFalse(result["pause"])
         self.assertEqual(len(result["warnings"]), 1)
-
-    def test_full_stage_notebook_requires_reviewed_pilot_before_training(self):
-        from src.pipeline import run_distillation
-
-        with self.assertRaisesRegex(ValueError, "reviewed pilot"):
-            run_distillation({}, stage="full")
 
     def test_interrupted_json_write_preserves_the_previous_record(self):
         with tempfile.TemporaryDirectory() as folder:

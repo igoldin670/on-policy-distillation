@@ -25,7 +25,7 @@ from src.utils import (
     write_json,
 )
 
-STUDIES = ("colab", "amarel-temperature")
+STUDIES = ("colab", "amarel-temperature", "amarel-mixed")
 REVIEWED_REPETITIONS = {
     "gsm8k/train/3065": "He was able to double the number of handles, so he can lift 320*2",
     "gsm8k/train/1653": "so she will read 2 hours in 1 hour",
@@ -35,6 +35,17 @@ REVIEWED_REPETITIONS = {
 def default_repetition_paths(root, *, study="colab"):
     """Locate this recorded study on its original server or in the local backup folders."""
     root = Path(root)
+    if study == "amarel-mixed":
+        run = root / "results/gkd_mixed_prefix_qwen38_20261128T152740653031Z"
+        report = run / "report_stage_20261128T160013083751Z"
+        sft = root / "results/sft_cold_start_qwen38_20261117T162140352022Z/checkpoints/sft_control"
+        if not sft.is_dir():
+            sft = root / "artifacts/qwen38/colab_backups_20261117/qwen38_03_checkpoint.zip"
+        return report if report.is_dir() else report.with_suffix(".zip"), {
+            "sft03": sft,
+            "mixed_step8": run / "pilot_lr_1e-06/resume/on_policy/step_0008/student",
+            "mixed_step12": run / "pilot_lr_1e-06/resume/on_policy/step_0012/student",
+        }
     if study == "amarel-temperature":
         run = root / "results/gkd_temperature1_qwen38_20261119T173921393781Z"
         backups = root / "artifacts/qwen38"
@@ -166,6 +177,21 @@ def repetition_boundaries(trajectory, tokenizer):
         point["response_prefix_length"]: point for point in probe_boundaries(trajectory, tokenizer)
     }
     response = trajectory["response_token_ids"]
+    divergence = trajectory.get("first_divergence_index")
+    if divergence is not None:
+        for position in range(divergence, min(divergence + 8, len(response))):
+            point = points.setdefault(
+                position,
+                {
+                    "response_prefix_length": position,
+                    "boundaries": [],
+                    "observed_next_token_id": response[position],
+                },
+            )
+            distance = position - divergence
+            point["boundaries"].append(
+                f"first_divergence_token_{distance}" if distance else "before_first_divergence"
+            )
     text = tokenizer.decode(response, skip_special_tokens=True)
     offset = 0
     seen = set()
@@ -278,6 +304,72 @@ def _student_inventory(path):
     }
 
 
+def _mixed_pilot_cases(report, experiment, baseline):
+    if (
+        experiment["kind"] != "mixed_prefix_pilot"
+        or experiment["configuration"]["teacher_temperature"] != 1.0
+    ):
+        raise ValueError("Supply the recorded mixed-prefix Amarel report.")
+    pilot = report / "pilot_lr_1e-06"
+    pause = json.loads((pilot / "on_policy_pause.json").read_text())
+    if (pause["completed_steps"], pause["status"], pause["validation_status"]) != (
+        12,
+        "quality_paused",
+        "completed",
+    ):
+        raise ValueError("The recorded mixed-prefix pilot stopped after update 12 and validated.")
+    evaluations, inventories = [], {}
+    steps = (4, 8, 12)
+    for step in steps:
+        boundary = json.loads((pilot / f"boundary_{step:04d}_metrics.json").read_text())
+        if (
+            not boundary["validation_complete"]
+            or boundary["step"] != step
+            or boundary["signature"] != pause["signature"]
+        ):
+            raise ValueError(f"Recorded mixed-prefix validation identity differs at update {step}.")
+        if step in (8, 12):
+            inventory = pilot / f"resume/on_policy/step_{step:04d}/SHA256SUMS.json"
+            if boundary["snapshot_inventory_sha256"] != sha256_file(inventory):
+                raise ValueError(
+                    f"Mixed-prefix update {step} has a different checkpoint inventory."
+                )
+            inventories[f"mixed_step{step}"] = _student_inventory(inventory)
+        evaluations.append(
+            json.loads((pilot / f"on_policy_boundary_{step:04d}_validation.json").read_text())
+        )
+    starting, *updated = _pair_validations(baseline, *evaluations)
+    ordered = sorted(starting, key=lambda key: (starting[key]["source_index"], key))
+    cases = []
+    for step, rows in zip(steps, updated, strict=True):
+        if step == 8:  # The update-8 model also scores the update-4 and update-12 responses.
+            continue
+        count_before = len(cases)
+        for key in ordered:
+            if starting[key]["hit_token_limit"] or not rows[key]["hit_token_limit"]:
+                continue
+            early = starting[key]["response_token_ids"]
+            failed = rows[key]["response_token_ids"]
+            divergence = next(
+                (i for i, (old, new) in enumerate(zip(early, failed)) if old != new),
+                len(early),
+            )
+            if divergence >= len(failed):
+                raise ValueError(f"Missing the first divergent token for {key} at update {step}.")
+            cases.append(
+                {
+                    "example_id": key,
+                    "probe_group": f"newly_capped_at_{step}",
+                    "responses": {
+                        f"mixed_step{step}": dict(rows[key], first_divergence_index=divergence)
+                    },
+                }
+            )
+        if len(cases) - count_before != {4: 2, 12: 14}[step]:
+            raise ValueError(f"Recorded newly capped question count differs at update {step}.")
+    return cases, inventories
+
+
 def prepare_repetition_diagnostic(root, report_path, checkpoints, *, study="colab", gpu=False):
     """Verify report evidence and checkpoint identities before any model weights load."""
     root, report_path = Path(root), Path(report_path)
@@ -298,8 +390,9 @@ def prepare_repetition_diagnostic(root, report_path, checkpoints, *, study="cola
         raise ValueError("The diagnostic model profile differs from the recorded study.")
     baseline = json.loads((report / "starting_sft_validation.json").read_text())
     inventories = {"sft03": experiment["starting_checkpoint_hashes"]}
-    if study == "amarel-temperature":
-        cases, pilot_inventory = _amarel_pilot_cases(report, experiment, baseline)
+    if study != "colab":
+        select_cases = _mixed_pilot_cases if study == "amarel-mixed" else _amarel_pilot_cases
+        cases, pilot_inventory = select_cases(report, experiment, baseline)
         inventories.update(pilot_inventory)
     else:
         results = []
@@ -353,6 +446,7 @@ def prepare_scoring_trajectories(prepared, tokenizers):
                 not 0 < len(response) <= limit
                 or row["prompt_length"] != len(prompt)
                 or row["response_length"] != len(response)
+                or row["response_text"] != tokenizer.decode(response, skip_special_tokens=True)
                 or row["ended_with_eos"] != (response[-1] in eos_ids)
                 or row["hit_token_limit"]
                 != (len(response) == limit and response[-1] not in eos_ids)
@@ -438,10 +532,15 @@ def run_repetition_diagnostic(
 
     root = Path(root)
     prepared = prepare_repetition_diagnostic(root, report_path, checkpoints, study=study, gpu=gpu)
-    is_amarel = study == "amarel-temperature"
+    is_amarel = study != "colab"
     temperatures = (1.0,) if is_amarel else (0.1, 1.0)
     directory = new_directory(
-        root, "amarel_repetition_diagnostic" if is_amarel else "repetition_diagnostic"
+        root,
+        "amarel_mixed_repetition_diagnostic"
+        if study == "amarel-mixed"
+        else "amarel_repetition_diagnostic"
+        if is_amarel
+        else "repetition_diagnostic",
     )
     write_json(directory / "selection.json", prepared["cases"])
     summary = {
@@ -449,7 +548,7 @@ def run_repetition_diagnostic(
         "status": "selection_verified"
         if prepared["missing_checkpoints"]
         else "ready_for_gpu_scoring",
-        "questions": len(prepared["cases"]),
+        "questions": len({case["example_id"] for case in prepared["cases"]}),
         "recorded_trajectories": sum(len(case["responses"]) for case in prepared["cases"]),
         "temperatures": list(temperatures),
         "checkpoint_verification": "Inventory identities checked. Full file hashes checked before GPU loading.",
@@ -478,6 +577,11 @@ def run_repetition_diagnostic(
                         "trajectory_source": row["trajectory_source"],
                         "student_prompt_length": row["prompt_length"],
                         "teacher_prompt_length": row["teacher_prompt_length"],
+                        "repeat_onset_identified": any(
+                            label in {"before_first_repeated_line", "before_reviewed_repetition"}
+                            for point in row["probe_points"]
+                            for label in point["boundaries"]
+                        ),
                         "points": row["probe_points"],
                     }
                     for row in trajectories

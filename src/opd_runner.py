@@ -41,6 +41,7 @@ def run_training_arm(
     arm,
     teacher=None,
     *,
+    reference=None,
     stop_after_steps=None,
     run_config=None,
     output_directory=None,
@@ -62,21 +63,24 @@ def run_training_arm(
         WalltimePause as TrainingWalltimePause,
     )
 
-    # Explicit overrides keep comparison arms independent. Existing pilot/full
-    # calls use the notebook's selected recipe and run directory.
+    # The historical EOS comparison supplies an independent recipe per arm.
     config = run_config if run_config is not None else context["config"]
     student_count = context.get("student_responses_per_update")
     audit_options = {}
     if student_count is not None:
         if (
             arm != "on_policy"
+            or reference is None
             or type(student_count) is not int
-            or not 0 < student_count < config.accumulation_steps
+            or student_count <= 0
+            or student_count * 2 != config.accumulation_steps
         ):
             raise ValueError(
-                "The mixed pilot needs both sampled and reference responses per update."
+                "Stable-OPD needs equal sampled and worked halves and a frozen reference."
             )
         audit_options["student_responses_per_update"] = student_count
+    elif reference is not None:
+        raise ValueError("The frozen reference is only used by the Stable-OPD pilot.")
     run_directory = (
         Path(output_directory) if output_directory is not None else context["run_directory"]
     )
@@ -84,16 +88,21 @@ def run_training_arm(
     from src.training_safety import (
         accept_checkpoint,
         capture_update_rng,
+        newly_capped_questions,
         pin_starting_checkpoint,
+        protected_checkpoint,
         record_training_failure,
         restore_boundary_measurements,
         restore_update_rng,
         save_boundary_measurements,
+        starting_quality_gates,
     )
 
     # The new policy qualifies KD pilots. The fixed supervised control keeps
     # its existing recipe and cannot overwrite a KD accepted-checkpoint pointer.
-    safety_policy = context.get("safety_policy") if arm in {"on_policy", "supervised_kd"} else None
+    safety_policy = context.get("safety_policy") if arm == "on_policy" else None
+    if reference is not None and (safety_policy is None or safety_policy.version != 3):
+        raise ValueError("Stable-OPD requires the generated-validation safety policy.")
     baseline_accuracy = (
         context.get("starting_validation", {}).get("scores", {}).get("strict", {}).get("accuracy")
     )
@@ -121,8 +130,9 @@ def run_training_arm(
         return "health_paused"
 
     budget = SlurmBudget.from_environment()
-    assert arm in {"sft_control", "on_policy", "supervised_kd"}
-    if arm in {"on_policy", "supervised_kd"} and teacher is None:
+    if arm not in {"sft_control", "on_policy"}:
+        raise ValueError("Choose supervised cold start or on-policy training.")
+    if arm == "on_policy" and teacher is None:
         raise ValueError("On-policy KD needs the frozen teacher.")
     target_steps = config.optimizer_steps if stop_after_steps is None else stop_after_steps
     if type(target_steps) is not int or not 1 <= target_steps <= config.optimizer_steps:
@@ -173,7 +183,7 @@ def run_training_arm(
                 run_directory, history, resume_path, signature, safety_policy
             )
     if completed_steps > target_steps:
-        raise ValueError("This snapshot is beyond the pilot boundary. Choose the full stage.")
+        raise ValueError("This snapshot is beyond the requested training boundary.")
     health = assess_health()
     if health["pause"] and not recover_pause_validation:
         raise RuntimeError(
@@ -189,6 +199,45 @@ def run_training_arm(
     student.config.opd_eos_loss_mode = config.eos_loss_mode
     student.config.opd_eos_token_ids = list(config.eos_token_ids)
 
+    def record_measurement(record, boundary_snapshot, measured):
+        record["generated_validation"] = context["evaluation_summary"](measured, arm, "validation")
+        if reference is not None:
+            record["newly_capped_example_ids"] = newly_capped_questions(
+                context["starting_validation"], measured
+            )
+        if safety_policy is not None:
+            save_boundary_measurements(
+                run_directory, record, boundary_snapshot, signature, safety_policy, complete=True
+            )
+            assessment = assess_health()
+            passes = reference is None or all(
+                starting_quality_gates(
+                    baseline_validation, record, context["starting_validation_loss"]
+                ).values()
+            )
+            if not assessment["pause"] and passes:
+                accept_checkpoint(
+                    run_directory,
+                    boundary_snapshot,
+                    record,
+                    signature,
+                    safety_policy,
+                    assessment=assessment,
+                )
+        record_progress(record["step"], "validation", "completed")
+        if reference is not None:
+            counts = measured["scores"]["strict"]
+            print(
+                f"Validation {record['step']}/{target_steps} | "
+                f"strict {counts['number_correct']}/{counts['number_of_examples']} | "
+                f"formatted {counts['number_parsed']} | "
+                f"capped {record['generated_validation']['token_limit_stops']} | "
+                f"newly capped {record['newly_capped_example_ids']} | "
+                f"checkpoint {boundary_snapshot}",
+                flush=True,
+            )
+        return measured
+
     def measure_boundary(student, record, name, *, generate_answers=True):
         # A checksummed optimizer snapshot precedes this measurement. Metrics
         # live in an atomic sidecar because the snapshot itself stays immutable.
@@ -198,7 +247,7 @@ def run_training_arm(
                 run_directory, history, boundary_snapshot, signature, safety_policy
             )
             if "generated_validation" in record:
-                return context["evaluate_and_save"](
+                measured = context["evaluate_and_save"](
                     student,
                     context["validation_examples"],
                     name,
@@ -206,6 +255,7 @@ def run_training_arm(
                     identity=signature,
                     budget=budget,
                 )
+                return record_measurement(record, boundary_snapshot, measured)
         # Greedy validation and diagnostic forwards preserve rollout RNG states.
         with isolated_evaluation_rng():
             budget.require_time()
@@ -239,7 +289,7 @@ def run_training_arm(
                         health=assessment,
                         reason="validation quality threshold",
                     )
-            if teacher is not None:
+            if teacher is not None and context.get("diagnostic_trajectories"):
                 budget.require_time()
                 diagnostics = context["fixed_trajectory_diagnostics"](
                     student,
@@ -263,23 +313,7 @@ def run_training_arm(
                 identity=signature,
                 budget=budget,
             )
-        record["generated_validation"] = context["evaluation_summary"](measured, arm, "validation")
-        if safety_policy is not None:
-            save_boundary_measurements(
-                run_directory, record, boundary_snapshot, signature, safety_policy, complete=True
-            )
-            assessment = assess_health()
-            if not assessment["pause"]:
-                accept_checkpoint(
-                    run_directory,
-                    boundary_snapshot,
-                    record,
-                    signature,
-                    safety_policy,
-                    assessment=assessment,
-                )
-        record_progress(record["step"], "validation", "completed")
-        return measured
+        return record_measurement(record, boundary_snapshot, measured)
 
     def finish_pause(student, status, reason, snapshot):
         # Publish status BEFORE validation. A timeout can leave validation pending
@@ -312,6 +346,8 @@ def run_training_arm(
                     "Checkpoint saved. Validation will resume in the next allocation.", flush=True
                 )
         result["health"] = assess_health()
+        if safety_policy is not None:
+            result["last_acceptable_snapshot"] = str(protected_checkpoint(run_directory, signature))
         if safety_policy is not None and result["health"]["pause"]:
             status = pause_kind(result["health"])
             result["status"] = status
@@ -350,10 +386,6 @@ def run_training_arm(
             completed_steps,
             config.accumulation_steps,
             **audit_options,
-        )
-    elif arm == "supervised_kd":
-        context["truncate_uncommitted_trajectories"](
-            run_directory / "reference_trajectories.jsonl", completed_steps
         )
 
     # A comparison may finish interrupted evaluation of an already stopped arm.
@@ -444,7 +476,7 @@ def run_training_arm(
     try:
         # A boundary snapshot can precede its validation. Finish that work before
         # generating the next group, using cached answers from interrupted evaluation.
-        if history and "generated_validation" not in history[-1]:
+        if history and (reference is not None or "generated_validation" not in history[-1]):
             measure_boundary(student, history[-1], f"{arm}_boundary_{len(history):04d}_validation")
         for update_index in range(completed_steps + 1, target_steps + 1):
             # Re-evaluate recovered validation BEFORE allowing another update.
@@ -494,56 +526,45 @@ def run_training_arm(
                             policy_step=update_index - 1,
                         )
                     )
-                if student_count is not None:
+                if reference is not None:
+                    worked = examples[student_count:]
+                    from src.opd import backward_stable_group
+
+                    record_progress(update_index, "stable_loss_backward")
+                    metrics = backward_stable_group(
+                        student,
+                        teacher,
+                        reference,
+                        trajectories,
+                        worked,
+                        context["device"],
+                        context["compute_dtype"],
+                        config,
+                        scaler,
+                        policy_step=update_index - 1,
+                        pad_token_id=context["tokenizer"].pad_token_id,
+                        eos_token_id=context["tokenizer"].eos_token_id,
+                        before_trajectory=budget.require_time,
+                    )
                     trajectories.extend(
                         reference_trajectory(example, context, update_index - 1)
-                        for example in examples[student_count:]
+                        for example in worked
                     )
-                record_progress(update_index, "teacher_scoring_and_backward")
-                metrics = context["backward_opd_group"](
-                    student,
-                    teacher,
-                    trajectories,
-                    context["device"],
-                    context["compute_dtype"],
-                    config,
-                    scaler,
-                    policy_step=update_index - 1,
-                    before_trajectory=budget.require_time if safety_policy is not None else None,
-                )
-                if student_count is not None:
-                    # Worked solutions contribute to KL, but never to the rollout stop rate.
-                    sampled = trajectories[:student_count]
-                    flags = [row["hit_token_limit"] for row in sampled]
-                    metrics.update(
-                        student_responses=len(sampled),
-                        reference_responses=len(trajectories) - len(sampled),
-                        response_limit_flags=flags,
-                        token_limit_stops=sum(flags),
-                        eos_stops=sum(row["ended_with_eos"] for row in sampled),
+                else:
+                    record_progress(update_index, "teacher_scoring_and_backward")
+                    metrics = context["backward_opd_group"](
+                        student,
+                        teacher,
+                        trajectories,
+                        context["device"],
+                        context["compute_dtype"],
+                        config,
+                        scaler,
+                        policy_step=update_index - 1,
+                        before_trajectory=budget.require_time
+                        if safety_policy is not None
+                        else None,
                     )
-            elif arm == "supervised_kd":
-                # Reference IDs supply off-policy prefixes. The same teacher,
-                # full-head divergence and response averaging isolate data source.
-                trajectories = []
-                for example in examples:
-                    budget.require_time()
-                    trajectories.append(reference_trajectory(example, context, update_index - 1))
-                context["append_trajectories"](
-                    run_directory / "reference_trajectories.jsonl", trajectories
-                )
-                record_progress(update_index, "reference_teacher_scoring_and_backward")
-                metrics = context["backward_opd_group"](
-                    student,
-                    teacher,
-                    trajectories,
-                    context["device"],
-                    context["compute_dtype"],
-                    config,
-                    scaler,
-                    policy_step=update_index - 1,
-                    before_trajectory=budget.require_time,
-                )
             else:
                 # Reference response labels receive cross-entropy. Prompt/padding
                 # labels are -100, preserving real EOS tokens as training targets.
@@ -589,11 +610,17 @@ def run_training_arm(
                 print("REVIEW:", warning, flush=True)
             context["write_json"](run_directory / f"{arm}_history.json", history)
             record_progress(update_index, "training_update", "completed")
+            component_text = (
+                f" | teacher KL {metrics['teacher_kl']:.4f} | start KL {metrics['reference_kl']:.4f}"
+                f" | worked CE {metrics['supervised_ce']:.4f}"
+                f" | corrections {metrics['recovery_examples']}"
+                if reference is not None
+                else ""
+            )
             print(
-                f"{arm} [{config.eos_loss_mode}] | update {update_index:3d}/{config.optimizer_steps} | "
-                f"loss {metrics['loss']:.4f} | mean response tokens {metrics['response_tokens'] / metrics['examples']:.1f} | "
-                f"cap stops {metrics['token_limit_stops']}/{metrics.get('student_responses', metrics['examples'])} | "
-                f"EOS stops {metrics.get('eos_stops', 'reference')}",
+                f"{arm} | update {update_index}/{target_steps} | loss {metrics['loss']:.4f}"
+                f"{component_text} | capped {metrics['token_limit_stops']}/"
+                f"{metrics.get('student_responses', metrics['examples'])}",
                 flush=True,
             )
             interval = (
@@ -652,7 +679,7 @@ def run_training_arm(
         latest_snapshot = save_boundary(
             student, optimizer, scheduler, scaler, status=pause_status, reason=pause_reason
         )
-    except (KeyboardInterrupt, RuntimeError, FloatingPointError, OSError) as error:
+    except (KeyboardInterrupt, RuntimeError, FloatingPointError, ValueError, OSError) as error:
         # An incomplete update is never published as a valid recovery snapshot.
         # Existing complete boundaries remain available even if storage is full.
         try:

@@ -69,6 +69,38 @@ def validation_completion_rates(validation):
     return caps / questions, compliance
 
 
+def newly_capped_questions(starting, current):
+    """Find question-level regressions even when the total cap count is unchanged."""
+    before, after = starting["rows"], current["rows"]
+    if len(before) != len(after) or not before:
+        raise ValueError("Compare complete evaluations of the same validation questions.")
+    regressions = []
+    seen = set()
+    for old, new in zip(before, after, strict=True):
+        if old["example_id"] in seen or any(
+            old[key] != new[key] for key in ("example_id", "prompt_token_ids", "expected_answer")
+        ):
+            raise ValueError("Validation identity changed across checkpoints.")
+        seen.add(old["example_id"])
+        if not old["hit_token_limit"] and new["hit_token_limit"]:
+            regressions.append(old["example_id"])
+    return regressions
+
+
+def starting_quality_gates(starting, record, starting_nll):
+    """Decide whether a complete candidate can replace the protected start."""
+    current = record.get("generated_validation") or {}
+    return {
+        "matched_validation_size": current.get("questions") == starting["questions"],
+        "strict_accuracy": current.get("strict_accuracy", -1) >= starting["strict_accuracy"],
+        "format_compliance": current.get("format_compliance", -1) >= starting["format_compliance"],
+        "no_new_caps": record.get("newly_capped_example_ids") == [],
+        "reference_nll": 0
+        <= record.get("validation_reference_nll", math.inf)
+        <= 1.10 * starting_nll,
+    }
+
+
 def assess_training_safety(
     history, baseline_nll, baseline_accuracy, policy, *, baseline_validation=None
 ):
@@ -170,6 +202,7 @@ def save_boundary_measurements(directory, record, snapshot, signature, policy, *
     fields = (
         "validation_reference_nll",
         "generated_validation",
+        "newly_capped_example_ids",
         "fixed_validation_kl",
         "fixed_raw_token_kl",
         "fixed_semantic_stop_kl",

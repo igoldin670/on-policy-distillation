@@ -100,7 +100,7 @@ ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
 ```
 
 In VS Code select the existing server at
-`http://127.0.0.1:8890/?token=YOUR_PRIVATE_TOKEN`. Open `05_qwen38_restart.ipynb`,
+`http://127.0.0.1:8890/?token=PASTE_TOKEN`. Open `05_qwen38_restart.ipynb`,
 first use `MODE = "inspect"`, then use `MODE = "gpu_check"` and run from the top.
 Alternatively, from the allocated shell run:
 

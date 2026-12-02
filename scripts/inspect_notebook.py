@@ -20,6 +20,8 @@ from nbconvert import HTMLExporter
 
 
 def inspect(number, profile):
+    if number == "04" and profile != "qwen38":
+        raise ValueError("Notebook 04 uses qwen38. See the archived notebook for the legacy study.")
     root = Path(__file__).resolve().parents[1]
     path = next((root / "notebooks").glob(f"{number}_*.ipynb"))
     notebook = nbformat.read(path, as_version=4)

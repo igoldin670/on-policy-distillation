@@ -22,15 +22,21 @@ on **the responses it actually generates**?
 
 The student samples a response. The frozen teacher scores possible next tokens
 following those same response prefixes. Only the student receives gradients.
-A matched supervised-KD control uses worked reference prefixes, helping isolate
-the effect of on-policy data.
+The active pilot pairs this feedback with practice on complete worked solutions
+and a penalty for drifting away from the starting student.
 
 This is a small-scale adaptation of *On-policy Distillation of Language Models*
 (Agarwal et al.). The project makes its mathematical objective, tensor alignment,
 recovery behavior, evaluation rules, and observed failures inspectable.
 [Read the paper](https://arxiv.org/html/2306.13649v3) · [Method-to-code review](PAPER_ALIGNMENT.md)
 
-**[Read the research case study (PDF)](docs/on_policy_distillation_research_findings.pdf)** for the experiment history, the repetition findings, and the planned Stable-OPD follow-up. [Editable Word version](docs/on_policy_distillation_research_findings.docx)
+**[Read the research checkpoint (PDF)](docs/on_policy_distillation_research_findings.pdf)** for the experiment history, verified findings, and the next comparison. [Editable Word version](docs/on_policy_distillation_research_findings.docx)
+
+Supervised fine-tuning raised strict matches from **9/64 to 17/64**. The
+archived frozen teacher got **55/64** on the same questions. The latest
+distillation pilot stayed at **17/64**, with five newly capped answers.
+Notebook 03 remains the accepted checkpoint. The distillation pilots used one
+seed, and their held-out test is still reserved. [Verified counts](notebooks/assets/04_on_policy_distillation/recorded_december_checkpoint.json)
 
 ## Active experiment
 
@@ -48,12 +54,24 @@ validation results require review before a longer run. The older Qwen3 experimen
 have separate
 [archived notebooks](notebooks/assets/historical_notebooks/README.md) and evidence.
 
-The November 28 Amarel mixed-prefix pilot paused at update 12 when more answers
-reached the token limit and fewer followed the required format. The next
-experiment will test direct supervised learning on complete worked solutions
-alongside teacher feedback on student-generated answers, following an idea from
-Luo et al. [Recorded results](notebooks/04_on_policy_distillation.ipynb) ·
+The November 28 Amarel mixed-prefix pilot paused at update 12 after repetition,
+more capped answers, and worse formatting. On December 1, same-question
+supervision improved eight-update validation from 17 to 18 strict matches and
+reduced caps from 10 to 8 relative to the first Stable-OPD pilot. Three previously
+completed answers still reached the cap. Raising the starting-student KL weight
+to 16 also left three newly capped answers. A tenfold smaller learning rate
+left two. The model-selection gate kept the Notebook 03 checkpoint.
+Four reviewed corrections lowered the number of capped training samples
+from 4/32 to 1/32, while three previously completing validation answers still
+hit the cap. Eight reviewed corrections left five newly capped answers and the
+same 17/64 strict matches as the starting model. Both recovery pilots missed
+the validation gate. [Run evidence](VALIDATION.md)
+[Recorded results](notebooks/04_on_policy_distillation.ipynb) ·
 [Stable-OPD paper](https://arxiv.org/html/2604.08527v1)
+
+The next milestone repeats the teacher benchmark on Amarel. Then a matched
+comparison will test whether teacher feedback on student-generated answers
+helps more than the same feedback on fixed worked solutions.
 
 ## Notebook roadmap
 
@@ -62,47 +80,27 @@ Luo et al. [Recorded results](notebooks/04_on_policy_distillation.ipynb) ·
 | [01 · Distillation mechanics](notebooks/01_reverse_kl_demo.ipynb) | One trajectory, token probabilities, reverse KL, gradients, and one update | Historical A100 mechanics checks |
 | [02 · Baseline evaluation](notebooks/02_baseline_evaluation.ipynb) | Frozen numeric checkers, formatting, extraction, and response-length analysis | Historical generation plus CPU replay |
 | [03 · Supervised cold start](notebooks/03_sft_cold_start.ipynb) | Profile-aware SFT and a verified checkpoint handoff | Completed Colab A100 training, with checkpoint and report preserved locally |
-| [04 · Guarded on-policy distillation](notebooks/04_on_policy_distillation.ipynb) | A four-and-four mixed pilot, with both response sources scored by the same teacher | GPU validation triggered a pause at update 12. Direct supervision and held-out evaluation are future work |
+| [04 · Guarded on-policy distillation](notebooks/04_on_policy_distillation.ipynb) | Paired supervision, a frozen-reference penalty, and recovery examples | GPU pilots reproduced repeat loops and kept the supervised checkpoint |
 | [05 · Model qualification](notebooks/05_qwen38_restart.ipynb) | Tokenizer identity, causal scoring, synthetic memory/update/reload probes | Qualification passed on a Colab A100 80 GB and two Amarel A100 40 GB GPUs |
 
 ![Student trajectory and frozen-teacher feedback](notebooks/assets/04_on_policy_distillation/on_policy_workflow.png)
 
 ## Run on Amarel
 
-Notebook 04 opens in CPU inspection mode. Its reproducible mixed-prefix recipe
-uses four student-generated responses and four worked solutions per update. It
-starts from the verified Notebook 03 checkpoint and checks the same validation
-questions every four updates. [Amarel run guide](FINAL_RUN.md#mixed-prefix-pilot)
+Notebook 04 opens in CPU inspection mode. Reuse a matching qualification report
+from 05 and the verified Qwen3.8-profile checkpoint from 03. First score the
+recorded failure prefixes with frozen models. Then run 04 in training mode.
+The notebook checks memory with a disposable update and validates the student
+at updates 4 and 8. A longer run requires separate review.
 
-### Reproduce the training workflow
-
-The **execution order for the new models is 05 → 03 → 04**. The conceptual learning
-order remains 01 → 02 → 03 → 04. Each notebook starts independently of earlier
-kernel variables.
-
-1. Sync the complete project and activate `~/venvs/on-policy-qwen38`.
-2. Connect VS Code to Jupyter running inside the SLURM GPU allocation.
-3. In 05, run `inspect`, then `gpu_check`. Preserve its qualification report.
-4. Reuse the verified 03 run. To reproduce the supervised checkpoint, select
-   `MODEL_PROFILE = "qwen38"` and `MODE = "train"` in 03, then save the run folder.
-5. To reproduce the original two-rate study in the archived 04, select `MODE = "train"` and
-   `RUN_STAGE = "pilot"`. Use `SFT_RUN_DIRECTORY` to select a specific 03 run.
-6. After a qualifying pilot, set `RUN_STAGE = "full"` and `RESUME_RUN_DIRECTORY`
-   to that pilot parent folder. The selected optimizer and scheduler continue.
-
-The fixed study uses 256 SFT examples, 64 validation questions, 1,024 additional KD
-practice questions, and a reserved 256-question test subset. The teacher temperature
-is 0.1 and student sampling temperature is 1. Both KD arms use the same EOS-aligned
-forward KL. This ending-token grouping is a documented adaptation to the paper.
-
-A six-hour allocation supports setup and execution with recovery across allocations.
-Actual runtime depends on the GPUs, response lengths, and hybrid-attention kernels.
-Progress files, per-question evaluation caches, and atomic snapshots survive client
-disconnection. Keep the SLURM allocation inside tmux. Model cache uses scratch.
-Checkpoints and reports use persistent project storage.
+A six-hour allocation allows setup and execution with recovery. Runtime depends
+on GPU class, response lengths, and kernel speed. The run saves progress,
+validation answers, and optimizer boundaries on Amarel. The student and teacher
+cache uses scratch. The experiment's reports and checkpoints use persistent
+project storage.
 
 [Environment and connection instructions](notebooks/assets/05_qwen38_restart/RUN.md) ·
-[Final run checklist](FINAL_RUN.md)
+[Amarel run checklist](FINAL_RUN.md)
 
 ## What the recorded experiments showed
 
@@ -191,7 +189,7 @@ uv pip install --python .venv-qa/bin/python \
 ```
 
 This command runs the full unit suite, static notebook checks, clean-kernel 02
-replay, both-profile 03/04 inspection, and 05 inspection. It downloads pinned data
+replay, both-profile 03 inspection, Qwen3.8 04 inspection, and 05 inspection. It downloads pinned data
 and tokenizer/configuration files. It loads no pretrained model weights. Synthetic
 training fixtures exercise the actual shared runner, including hybrid attention,
 optimizer recovery, checkpoint reload, and export. Reports live in
