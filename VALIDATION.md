@@ -1,5 +1,100 @@
 # Release validation
 
+## Matched supervised controls · December 2, 2026
+
+Amarel job `64646845` completed eight optimizer updates in 10 minutes and
+16 seconds on an A100 PCIe 40 GB GPU. It reused the fixed-prefix arm's
+Notebook 03 checkpoint, exact worked-answer tokens, per-response weighting,
+and learning rates through update 8. It replaced forward KL with
+cross-entropy on the worked tokens, including each real ending token.
+The archived starting validation responses matched token for token.
+
+| Same 64 validation questions | Strict matches | Correct format | Token-limit stops | Newly capped | Reference NLL |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Notebook 03 starting student | 17 | 56 | 8 | 0 | 0.7755 |
+| Fixed-prefix teacher KL at update 8 | 15 | 48 | 16 | 11 | 0.7777 |
+| Worked-answer cross-entropy at update 8 | 19 | 57 | 7 | 1 | 0.7664 |
+| 75% cross-entropy + 25% teacher KL at update 8 | 19 | 56 | 8 | 4 | 0.7667 |
+| Cross-entropy on filtered teacher and GSM8K solutions at update 8 | 15 | 55 | 8 | 5 | 0.7677 |
+
+Amarel job `64647453` completed the loss blend on two A100 PCIe 40 GB GPUs
+in 12 minutes and 16 seconds. Strict accuracy tied the cross-entropy
+control. One fewer response had the required format, and one more
+response reached the token limit. Both candidates introduced newly capped
+questions, so Notebook 03 remains the accepted checkpoint.
+
+Amarel job `64658711` changed the source of the cross-entropy targets.
+The frozen teacher finished and passed the strict checker on 16 training
+questions within 256 tokens. The remaining 48 used their original GSM8K
+solutions. The matched run completed eight updates. Four answers that
+the GSM8K-only control got right failed the strict checker in this arm.
+The teacher-solution arm gained zero strict matches against that control.
+Notebook 03 remains the accepted checkpoint and the held-out test stays
+reserved.
+
+The local control report passed all 72 file checksums and reproduced its
+validation scores. The archive SHA-256 is
+`a5651473f519f747eee2b198d457abf63deceff1c8f38a5f25ffecaf41ee7312`.
+The blend report passed all 75 file checksums and reproduced its validation
+scores. Its archive SHA-256 is
+`a4f878ec6f3c77bb04e027dabd5e053f3ddf7ebf9ac0c9c93cfd3756027a70eb`.
+The teacher-solution report passed all 74 file checksums and local metric
+replay. Its archive SHA-256 is
+`8b247810cd7ac56435f7730b51557d7c8b17578d2972dacbe4969b46538f5648`.
+
+## Matched prefix comparison · December 1 to 2, 2026
+
+Amarel job `64641154` completed in 33 minutes and 55 seconds on two A100
+40 GB GPUs. Each arm started from the same Notebook 03 weights and was
+scheduled for the same 128 questions over 16 updates, with two warmup
+steps. The teacher, forward KL, ending-token grouping, and validation
+policy were shared. The fixed arm used worked solutions for prefixes.
+The on-policy arm generated responses with its current student.
+
+| Same 64 validation questions | Updates | Strict matches | Correct format | Prose matches | Capped | Newly capped |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Notebook 03 starting student | 0 | 17 | 56 | 17 | 8 | 0 |
+| Fixed worked solutions | 8 | 15 | 48 | 14 | 16 | 11 |
+| Student-generated answers | 7 | 17 | 45 | 16 | 19 | 12 |
+
+The fixed arm paused after validation showed worse formatting and completion.
+The on-policy arm reached the rollout guard at update 7, with 11 of the last
+32 sampled responses hitting their 256-token limit. Its saved greedy evaluation
+also showed worse formatting and completion. Eight previously finishing
+questions reached the 512-token validation limit in both arms. Each arm had
+eight newly capped answers containing an exact repeated line.
+
+The audits reproduced the validation scores and checked all 120 training
+trajectories across the two archives. The runs shared their starting
+checkpoint, configuration, and question order. Each score in the table is
+measured at that arm's safety stop. The two arms stopped at different update
+counts, so a matched final ranking remains open. The experiment shows that a
+stopping regression can occur with fixed worked answers. Both arms retained
+the supervised checkpoint, and the held-out test stayed reserved.
+
+| Local report | SHA-256 |
+| :--- | :--- |
+| `report_matched_20261202T045502524935Z.zip` | `be8811b8318a5c7b67655341b159ed46703bd09c9ebe1aded6d11f978c0141b2` |
+| `report_matched_20261202T050948058725Z.zip` | `4b04e2c49f011113ead75edf6d384e1ac07faa66b54ef98f83db778cf2b83224` |
+
+## Amarel teacher benchmark repeat · December 1, 2026
+
+Slurm job `64639884` completed the 64-question benchmark in 43 minutes
+and 50 seconds on two A100 40 GB GPUs. The pinned Qwen3.8 teacher was frozen
+and used the non-thinking distillation prompt. All 64 generated token
+sequences matched the archived Colab 80 GB run exactly.
+
+| Same 64 validation questions | Strict matches | Correct format | Prose numeric matches | Capped |
+| :--- | ---: | ---: | ---: | ---: |
+| Notebook 03 supervised student | 17 | 56 | 17 | 8 |
+| Qwen3.8-27B teacher on Amarel | 55 | 58 | 45 | 6 |
+
+The teacher answered all 17 questions the student got right and 38 additional
+questions under the strict checker. The result verifies a teacher advantage
+on these questions and qualifies the matched prefix comparison. The archive
+passed all four file checksums and local metric replay. Its SHA-256 is
+`13171bc9728927a4fa70ab103926f55cd3805beb0942ba508a6da835a91c088a`.
+
 ## Research checkpoint · December 1, 2026
 
 The offline suite passed 194 tests, lint and format checks, and notebook
@@ -15,7 +110,7 @@ evaluation. On the same 64 questions, the teacher produced 55 strict matches,
 formatted answers, 17 prose matches, and 8 caps. The two checkers use separate
 extraction rules, so their counts can differ. Local replay reproduced each
 count and matched all 64 archived teacher prompt token sequences to the new
-benchmark. The fresh Amarel benchmark is pending at this checkpoint.
+benchmark. The Amarel repeat was pending when this checkpoint was published.
 [Benchmark script](scripts/benchmark_teacher.py)
 
 ## Recovery pilot · December 1, 2026
@@ -379,3 +474,66 @@ the validation cap and format guards. The four checkpoints used the same 64
 questions. The source report passed 91 checksum checks. See the [recorded
 counts](notebooks/assets/04_on_policy_distillation/recorded_mixed_prefix.json)
 for the comparison and the [run guide](FINAL_RUN.md) for the current follow-up.
+
+### Frozen-checkpoint decoding comparison · December 2, 2026
+
+Amarel job `64659832` generated 144 answers on one A100 40 GB GPU using
+the saved starting and update-12 checkpoints. All 36 greedy answers
+matched the November 28 response IDs exactly. The prompts, two end
+tokens, and 512-token limit were fixed. Nucleus sampling used
+`top_p=0.95`, temperature `1.0`, and seeds 42, 123, and 2026. Both
+checkpoints remained frozen and the held-out test stayed reserved.
+
+| 14 validation questions newly capped at update 12 | Responses | Same sentence or line at least 3 times | Ended with EOS | Hit limit | Strict numeric matches |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Starting, greedy | 14 | 0 | 14 | 0 | 0 |
+| Starting, top-p | 42 | 0 | 42 | 0 | 4 |
+| Update 12, greedy | 14 | 10 | 0 | 14 | 0 |
+| Update 12, top-p | 42 | 0 | 33 | 9 | 2 |
+
+Every one of the 10 update-12 greedy repetition cases had at least one
+sampled answer that finished without triple repetition. The case with
+30 copies of one sentence finished on all three seeds. None of its
+sampled update-12 answers scored correct. Mean duplicate token four-gram
+fraction fell from 84.4% to 18.2% at update 12, versus 14.1% for the
+starting checkpoint under top-p. All three update-12 seeds finished
+11/14 answers. Only seed 123 produced strict matches, with 2/14.
+
+On the six questions from the earlier Colab teacher probe, update-12
+completion rose from 3/6 with greedy decoding to 13/18 with top-p.
+Strict matches were 3/6 and 1/18, respectively. The two question sets
+overlap on two prompts. This diagnostic starts from each question and
+measures decoder sensitivity on selected cases. The question of whether
+teacher feedback caused the loops remains open.
+
+The local run folder `results/nov28_decoding_amarel_64659832/run` stores
+the policies, per-seed summaries, response text and tokens, and 21 verified
+checksums. See [the decoding script](scripts/compare_decoding.py).
+
+### Repeat probabilities at identical prefixes · December 3, 2026
+
+Amarel job `64686440` scored the two frozen students on the original
+November 28 tokens. Six of the ten greedy repetition cases contained four
+consecutive copies of one identical token block. The probe scored the next
+complete block after one, two, and three copies. Four cases lacked that
+exact pattern and are recorded as exclusions. Both models saw identical
+prompts, prefixes, and target tokens.
+
+| Copies in the prefix | Starting median repeat log probability per token | Update-12 median | Median paired change |
+| :--- | ---: | ---: | ---: |
+| One | -0.1681 | -0.1421 | +0.0149 |
+| Two | -0.0868 | -0.0733 | +0.0063 |
+| Three | -0.0510 | -0.0464 | +0.0004 |
+
+From one to three copies, repeat probability rose on all six questions
+for both checkpoints. The rise was larger at update 12 on one of six, and
+the median paired change in that rise was -0.0073 nats per token. Both end
+tokens together had less than 1% probability at every scored boundary.
+After three copies, update 12 gave stopping more probability on all six
+questions. These selected trajectories show self-reinforcement in both
+models. The reason the updated student enters more loops during greedy
+generation remains open.
+
+The local run folder `results/repeat_growth_amarel_64686440/run` holds the
+36 paired measurements, verified inputs, and five checksums. See [the
+prefix-scoring script](scripts/probe_repeat_growth.py).

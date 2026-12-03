@@ -480,6 +480,47 @@ class TrainingTests(unittest.TestCase):
         for p, q in zip(first.parameters(), second.parameters()):
             self.assertTrue(torch.allclose(p.grad, q.grad, atol=2e-6))
 
+    def test_blended_worked_solution_loss_matches_both_component_gradients(self):
+        first, second = tiny_model(), tiny_model()
+        teacher = tiny_model(77).requires_grad_(False).eval()
+        config = replace(tiny_config(), eos_loss_mode="semantic_stop")
+        rows = [trajectory(), trajectory(1, (4, 1))]
+        rows = [{**row, "sampling_source": "reference"} for row in rows]
+        examples = [example(), example(1, (4, 1))]
+        ce = sum(
+            response_loss_sum(first, collate_examples([item], 1))[0] / item["target_length"]
+            for item in examples
+        ) / len(examples)
+        kl = sum(trajectory_kl(first, teacher, row, "cpu", None, config) for row in rows) / len(
+            rows
+        )
+        expected = 0.75 * ce + 0.25 * kl
+        expected.backward()
+        scaler = torch.amp.GradScaler("cuda", enabled=False)
+        with patch.object(second, "forward", wraps=second.forward) as student_forward:
+            metrics = backward_opd_group(
+                second, teacher, rows, "cpu", None, config, scaler, 0, worked_ce_weight=0.75
+            )
+            self.assertEqual(student_forward.call_count, len(rows))
+        self.assertAlmostEqual(metrics["loss"], float(expected.detach()), places=6)
+        self.assertAlmostEqual(metrics["worked_cross_entropy"], float(ce.detach()), places=6)
+        self.assertAlmostEqual(metrics["teacher_kl"], float(kl.detach()), places=6)
+        for p, q in zip(first.parameters(), second.parameters(), strict=True):
+            torch.testing.assert_close(p.grad, q.grad, atol=2e-6, rtol=1e-5)
+        self.assertTrue(all(p.grad is None for p in teacher.parameters()))
+        with self.assertRaisesRegex(ValueError, "fixed worked solutions"):
+            backward_opd_group(
+                second,
+                teacher,
+                [trajectory()],
+                "cpu",
+                None,
+                config,
+                scaler,
+                0,
+                worked_ce_weight=0.75,
+            )
+
     def test_stale_trajectory_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "current"):
             backward_opd_group(

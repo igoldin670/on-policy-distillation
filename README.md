@@ -3,181 +3,75 @@
 </p>
 
 <p align="center">
-  <strong>A guided recreation of generalized on-policy knowledge distillation.</strong><br>
-  PyTorch · Hugging Face · Qwen · GSM8K · SLURM
+  <strong>A guided recreation of generalized on-policy knowledge distillation on GSM8K</strong><br>
+  PyTorch · Hugging Face · Qwen · Slurm
 </p>
 
 <p align="center">
-  <a href="notebooks/01_reverse_kl_demo.ipynb">Mechanics</a> ·
-  <a href="notebooks/02_baseline_evaluation.ipynb">Baseline</a> ·
-  <a href="notebooks/03_sft_cold_start.ipynb">Supervised start</a> ·
-  <a href="notebooks/04_on_policy_distillation.ipynb">Distillation</a> ·
-  <a href="notebooks/05_qwen38_restart.ipynb">Model qualification</a>
+  <a href="docs/on_policy_distillation_research_findings.pdf">Research report (PDF)</a> ·
+  <a href="notebooks/04_on_policy_distillation.ipynb">Distillation notebook</a> ·
+  <a href="VALIDATION.md">Experiment evidence</a>
 </p>
 
-## The research question
+## Research question
 
-Can a small language model improve by learning from a stronger model's feedback
-on **the responses it actually generates**?
+Can a small language model improve by learning from a frozen teacher's feedback
+on **the responses it generates**?
 
-The student samples a response. The frozen teacher scores possible next tokens
-following those same response prefixes. Only the student receives gradients.
-The active pilot pairs this feedback with practice on complete worked solutions
-and a penalty for drifting away from the starting student.
+The student writes an answer one token at a time. The teacher scores what could
+come next at each of those same prefixes. The student updates its weights to
+learn from those scores. The repository traces that process from a single
+response through supervised training, guarded distillation, and controlled
+comparisons. The student is `Qwen/Qwen3.5-0.8B-Base` and the frozen teacher is
+`Qwen/Qwen3.8-27B`. [GKD paper](https://arxiv.org/abs/2306.13649) ·
+[Method-to-code review](PAPER_ALIGNMENT.md)
 
-This is a small-scale adaptation of *On-policy Distillation of Language Models*
-(Agarwal et al.). The project makes its mathematical objective, tensor alignment,
-recovery behavior, evaluation rules, and observed failures inspectable.
-[Read the paper](https://arxiv.org/html/2306.13649v3) · [Method-to-code review](PAPER_ALIGNMENT.md)
+![The student generates a response and the frozen teacher scores its prefixes](notebooks/assets/04_on_policy_distillation/on_policy_workflow.png)
 
-**[Read the research checkpoint (PDF)](docs/on_policy_distillation_research_findings.pdf)** for the experiment history, verified findings, and the next comparison. [Editable Word version](docs/on_policy_distillation_research_findings.docx)
+## What we found
 
-Supervised fine-tuning raised strict matches from **9/64 to 17/64**. The
-archived frozen teacher got **55/64** on the same questions. The latest
-distillation pilot stayed at **17/64**, with five newly capped answers.
-Notebook 03 remains the accepted checkpoint. The distillation pilots used one
-seed, and their held-out test is still reserved. [Verified counts](notebooks/assets/04_on_policy_distillation/recorded_december_checkpoint.json)
+**Supervised fine-tuning improved strict accuracy from 9/64 to 17/64.** The
+distillation pilots verified the training mechanism. Notebook 03 remains the
+accepted checkpoint because the later pilots missed the promotion criteria.
 
-## Active experiment
+| Same 64 validation questions | Strict numeric matches | Correct format | Hit the token limit |
+| :--- | ---: | ---: | ---: |
+| Original Qwen3.5 student | 9 | 50 | 0 |
+| Notebook 03 supervised student | 17 | 56 | 8 |
+| Frozen Qwen3.8 teacher | 55 | 58 | 6 |
+| November 28 mixed-prefix pilot, update 12 | 18 | 43 | 21 |
+| GSM8K-only control, update 8 | 19 | 57 | 7 |
+| 75% worked-answer cross-entropy + 25% teacher KL, update 8 | 19 | 56 | 8 |
+| Filtered teacher solutions + GSM8K fallbacks, update 8 | 15 | 55 | 8 |
 
-| Role | Pinned model |
-| :--- | :--- |
-| Student | `Qwen/Qwen3.5-0.8B-Base` |
-| Frozen teacher | `Qwen/Qwen3.8-27B` |
-| Model profile | `qwen38` in the existing 03 and 04 notebooks |
-| Intended runtime | Amarel with two allocated 40GB-or-larger GPUs, or a qualified 80GB GPU |
+The teacher benchmark reproduced all 64 Colab responses on Amarel. The three
+eight-update supervised comparisons used the same starting checkpoint and
+question order. The held-out test stays reserved. [Run provenance and quality gates](VALIDATION.md)
 
-The shared tokenizers and output heads have been inspected using pinned files.
-**The November 17 Colab A100 run completed GPU qualification and supervised
-training. Both distillation pilots paused at their safety thresholds.** Their
-validation results require review before a longer run. The older Qwen3 experiments
-have separate
-[archived notebooks](notebooks/assets/historical_notebooks/README.md) and evidence.
+- **Decoding affected completion.** On the 14 questions that newly capped in the
+  November 28 pilot, the updated student's greedy responses repeated a line
+  three or more times on **10/14** questions. With top-p sampling across three
+  seeds, **0/42** responses met that repetition threshold, **33/42** finished,
+  and **2/42** scored correct. [Decoding replay](VALIDATION.md#frozen-checkpoint-decoding-comparison--december-2-2026)
+- **Both checkpoints showed repetition feedback.** Across six saved loops,
+  both students scored identical prefixes. The next copy became more likely as copies
+  accumulated. The increase was larger at update 12 in one case. Why the
+  updated student entered more greedy loops remains open. [Matched-prefix probe](VALIDATION.md#repeat-probabilities-at-identical-prefixes--december-3-2026)
 
-The November 28 Amarel mixed-prefix pilot paused at update 12 after repetition,
-more capped answers, and worse formatting. On December 1, same-question
-supervision improved eight-update validation from 17 to 18 strict matches and
-reduced caps from 10 to 8 relative to the first Stable-OPD pilot. Three previously
-completed answers still reached the cap. Raising the starting-student KL weight
-to 16 also left three newly capped answers. A tenfold smaller learning rate
-left two. The model-selection gate kept the Notebook 03 checkpoint.
-Four reviewed corrections lowered the number of capped training samples
-from 4/32 to 1/32, while three previously completing validation answers still
-hit the cap. Eight reviewed corrections left five newly capped answers and the
-same 17/64 strict matches as the starting model. Both recovery pilots missed
-the validation gate. [Run evidence](VALIDATION.md)
-[Recorded results](notebooks/04_on_policy_distillation.ipynb) ·
-[Stable-OPD paper](https://arxiv.org/html/2604.08527v1)
-
-The next milestone repeats the teacher benchmark on Amarel. Then a matched
-comparison will test whether teacher feedback on student-generated answers
-helps more than the same feedback on fixed worked solutions.
+[Research report (Word)](docs/on_policy_distillation_research_findings.docx) ·
+[Recorded follow-up metrics](notebooks/assets/04_on_policy_distillation/recorded_december_follow_up.json)
 
 ## Notebook roadmap
 
-| Notebook | What it establishes | Evidence |
+| Notebook | What it shows | Verification |
 | :--- | :--- | :--- |
-| [01 · Distillation mechanics](notebooks/01_reverse_kl_demo.ipynb) | One trajectory, token probabilities, reverse KL, gradients, and one update | Historical A100 mechanics checks |
-| [02 · Baseline evaluation](notebooks/02_baseline_evaluation.ipynb) | Frozen numeric checkers, formatting, extraction, and response-length analysis | Historical generation plus CPU replay |
-| [03 · Supervised cold start](notebooks/03_sft_cold_start.ipynb) | Profile-aware SFT and a verified checkpoint handoff | Completed Colab A100 training, with checkpoint and report preserved locally |
-| [04 · Guarded on-policy distillation](notebooks/04_on_policy_distillation.ipynb) | Paired supervision, a frozen-reference penalty, and recovery examples | GPU pilots reproduced repeat loops and kept the supervised checkpoint |
-| [05 · Model qualification](notebooks/05_qwen38_restart.ipynb) | Tokenizer identity, causal scoring, synthetic memory/update/reload probes | Qualification passed on a Colab A100 80 GB and two Amarel A100 40 GB GPUs |
+| [01 · Distillation mechanics](notebooks/01_reverse_kl_demo.ipynb) | One response, aligned token probabilities, reverse KL, gradients, and one update | Historical A100 mechanics check |
+| [02 · Baseline evaluation](notebooks/02_baseline_evaluation.ipynb) | Numeric matching, answer format, and response lengths | Recorded generations and CPU replay |
+| [03 · Supervised cold start](notebooks/03_sft_cold_start.ipynb) | Learn from GSM8K worked solutions and save a checkpoint | Completed Colab A100 run |
+| [04 · Guarded on-policy distillation](notebooks/04_on_policy_distillation.ipynb) | Teacher feedback on student attempts, supervised recovery, and stability checks | Completed pilot measurements and saved safety stops |
+| [05 · Model qualification](notebooks/05_qwen38_restart.ipynb) | Tokenizer identity, memory, scoring, and checkpoint reload | Colab A100 80 GB and two Amarel A100 40 GB GPUs |
 
-![Student trajectory and frozen-teacher feedback](notebooks/assets/04_on_policy_distillation/on_policy_workflow.png)
-
-## Run on Amarel
-
-Notebook 04 opens in CPU inspection mode. Reuse a matching qualification report
-from 05 and the verified Qwen3.8-profile checkpoint from 03. First score the
-recorded failure prefixes with frozen models. Then run 04 in training mode.
-The notebook checks memory with a disposable update and validates the student
-at updates 4 and 8. A longer run requires separate review.
-
-A six-hour allocation allows setup and execution with recovery. Runtime depends
-on GPU class, response lengths, and kernel speed. The run saves progress,
-validation answers, and optimizer boundaries on Amarel. The student and teacher
-cache uses scratch. The experiment's reports and checkpoints use persistent
-project storage.
-
-[Environment and connection instructions](notebooks/assets/05_qwen38_restart/RUN.md) ·
-[Amarel run checklist](FINAL_RUN.md)
-
-## What the recorded experiments showed
-
-### Amarel mixed-prefix pilot
-
-| Same 64 validation questions | Starting student | Update 4 | Update 8 | Update 12 |
-| :--- | ---: | ---: | ---: | ---: |
-| Strict matches | 17 | 18 | 14 | 18 |
-| Correct format | 56 | 56 | 53 | 43 |
-| Token-limit stops | 8 | 8 | 11 | 21 |
-
-Fourteen previously completed answers hit the limit at update 12, and one
-previously capped answer recovered. The guard paused training when the
-token-limit and format metrics both crossed their thresholds. The held-out test
-remains reserved. [Audited counts and provenance](notebooks/assets/04_on_policy_distillation/recorded_mixed_prefix.json)
-
-### Current Qwen3.8 teacher study
-
-The author ran the following measurements on a Colab A100 80GB GPU on November 17.
-The same 64 validation questions were used throughout. Local review checked the
-downloaded reports, replayed the answer checkers, and matched all three saved
-student checkpoints to their report fingerprints.
-
-| Student stage | Strict matches | Answer-format compliance | Validation token-limit stops |
-| :--- | :--- | :--- | :--- |
-| Original Qwen3.5 student | 9/64 | 50/64 | 0/64 |
-| Supervised cold start | 17/64 | 56/64 | 8/64 |
-| Distillation at `1e-6`, paused after 14 updates | 18/64 | 43/64 | 21/64 |
-| Distillation at `5e-6`, paused after 9 updates | 10/64 | 22/64 | 42/64 |
-
-The frozen teacher achieved 55/64 strict matches. The pilots showed worsening
-stopping behavior, and the higher learning rate also reduced answer accuracy.
-Both pilots failed the continuation gates. The saved selection is
-`review_required`, and the reserved 256-question test remains unused. These
-measurements establish a negative pilot result and motivate further diagnosis.
-The archived Notebook 04 and the published diagnostic evidence document the
-earlier experiments.
-
-### Historical Qwen3 study
-
-| Historical observation | Measured result |
-| :--- | :--- |
-| Original baseline | Strict matches 0/32, exploratory prose matches 17/32 |
-| Supervised cold start | Format compliance 0/64 → 60/64, strict matches 0/64 → 32/64, prose matches 31/64 → 30/64 |
-| EOS comparison starting student | 33/64 strict under the comparison's expanded ending policy |
-| Raw-token pilot | Paused at update 18, with 1/64 strict matches and 53/64 greedy validation caps |
-| Grouped-stop pilot | Reached update 32, with 23/64 strict matches and 4/64 greedy validation caps |
-| First measured decline | Update 8 in both pilots, despite nearly unchanged reference NLL |
-
-The downloaded EOS evidence passed checksum and checker replay across 400
-trajectories. Grouping endings helped termination while arithmetic still regressed.
-The revised safeguards replay a pause at update 8 in both histories. These old-model
-results motivate the new controlled study. They provide no new-model improvement claim.
-[Audited evidence](notebooks/assets/04_on_policy_distillation/recorded_eos_comparison/README.md)
-
-## Repository layout
-
-| Location | Purpose |
-| :--- | :--- |
-| `notebooks/` | Guided experiments, saved outputs, and explanatory diagrams |
-| `src/` | Shared data, scoring, losses, training, recovery, and plotting code |
-| `src/qwen38/` | New-model compatibility and GPU qualification checks |
-| `configs/` | Pinned model profiles and experiment defaults |
-| `scripts/` | Validation, inspection, evidence audits, and figure generation |
-| `tests/` | CPU regression and tiny-model integration tests |
-| `assets/` | Repository presentation graphics |
-| `results/` | Local experiment runs and generated QA reports, ignored by Git |
-| `artifacts/` | Local downloaded checkpoints and reports, ignored by Git |
-
-Start with the notebook roadmap above and the [script guide](scripts/README.md).
-Downloaded evidence is grouped by model family and run identity. Each local
-transfer retains its original filename, checksums, and source-location record.
-Historical evidence and its captured source stay together in the notebook assets.
-
-## Reproduce CPU validation
-
-Use a separate user environment with Python 3.11. No global installation is needed.
+## Reproduce the checks
 
 ```bash
 uv venv --python 3.11 .venv-qa
@@ -188,19 +82,33 @@ uv pip install --python .venv-qa/bin/python \
 .venv-qa/bin/python scripts/check_cpu.py
 ```
 
-This command runs the full unit suite, static notebook checks, clean-kernel 02
-replay, both-profile 03 inspection, Qwen3.8 04 inspection, and 05 inspection. It downloads pinned data
-and tokenizer/configuration files. It loads no pretrained model weights. Synthetic
-training fixtures exercise the actual shared runner, including hybrid attention,
-optimizer recovery, checkpoint reload, and export. Reports live in
-`results/cpu_release_qa/`. [Validation record](VALIDATION.md)
+This runs the CPU regressions, notebook rendering checks, and isolated notebook
+replays. It downloads pinned tokenizer, model configuration, and data files.
+The CPU checks use a tiny synthetic model for training and recovery.
 
-## Interpreting the final result
+For GPU reproduction, qualify the allocation with Notebook 05 and use the
+matching Notebook 03 checkpoint. Notebook 04 opens in inspection mode and
+contains the eight-update recovery pilot. Published evidence includes selected
+verified measurements and archived outputs. Full reports and model weights
+are stored separately so the repository stays small.
+[Amarel run guide](FINAL_RUN.md) · [Diagnostic commands](scripts/README.md) ·
+[Earlier Qwen3 experiments](notebooks/assets/historical_notebooks/README.md)
 
-Report strict numeric matching, formatting, exploratory prose matching, stopping,
-and paired uncertainty together. A lower KL value alone cannot establish better
-answers. The small, one-seed test subset limits generalization. Include regressions
-and preserve raw responses so every metric can be replayed.
+| Location | Purpose |
+| :--- | :--- |
+| `notebooks/` | Guided experiments, saved outputs, and diagrams |
+| `src/` | Shared data, scoring, losses, training, and recovery |
+| `configs/` | Pinned model profiles and recipes |
+| `scripts/` and `tests/` | Reproduction, evidence audits, and regression checks |
+| `docs/` | Mentor-facing research report in PDF and Word |
+| `results/` and `artifacts/` | Local run evidence and checkpoints, ignored by Git |
 
-The goal is a clear, reproducible experiment that can demonstrate an observed
-improvement and explain its limits. The final conclusion follows the measured run.
+## Next experiment
+
+The recreation and its diagnostic comparisons are complete. The next research
+question is whether a correct-answer reward improves on-policy distillation.
+First, sample several attempts per training question and check whether the
+student produces enough correct, complete answers to learn from. Then compare
+reward-only training with the same reward plus frozen-teacher feedback. Evaluate
+both on the fixed validation set and repeat any promising result across training
+seeds. [GKD with sequence-level rewards](https://arxiv.org/html/2306.13649v3#S3.SS2)

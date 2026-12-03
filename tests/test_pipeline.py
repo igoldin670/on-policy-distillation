@@ -604,3 +604,44 @@ class HybridPipelineTests(unittest.TestCase):
                 log.write_text("".join(json.dumps(row) + "\n" for row in rows))
                 with self.assertRaisesRegex(ValueError, "assigned response source"):
                     validate_trajectory_log(log, paired, 2, 8, student_responses_per_update=4)
+
+                matched = root / "matched"
+                benchmark = {
+                    "starting_checkpoint_hashes": json.loads(
+                        (Path(sft_run["report"]) / "checkpoint_SHA256SUMS.json").read_text()
+                    ),
+                    "inventory_sha256": "a" * 64,
+                }
+                with patch.object(
+                    pipeline,
+                    "matched_prefix_recipe",
+                    return_value=replace(config, train_examples=16),
+                ):
+                    compared = pipeline.run_matched_prefix_comparison(
+                        state,
+                        benchmark,
+                        sft_run_directory=sft_run["directory"],
+                        run_directory=matched,
+                    )
+                self.assertEqual(compared["status"], "completed")
+                self.assertEqual(list(compared["arms"]), ["supervised_kd", "on_policy"])
+                signatures = set()
+                for arm, count in (("supervised_kd", 0), ("on_policy", 8)):
+                    arm_dir = matched / arm
+                    spec = json.loads((arm_dir / "experiment.json").read_text())
+                    signatures.add(spec["signature"])
+                    self.assertEqual(compared["arms"][arm]["updates"], 2)
+                    scheduled = json.loads((arm_dir / "data_splits.json").read_text())["train"]
+                    self.assertEqual(scheduled, train[:16])
+                    self.assertEqual(
+                        validate_trajectory_log(
+                            arm_dir / "training_trajectories.jsonl",
+                            scheduled,
+                            2,
+                            8,
+                            student_responses_per_update=count,
+                        ),
+                        16,
+                    )
+                    verify_inventory(Path(compared["arms"][arm]["report"]).with_suffix(""))
+                self.assertEqual(len(signatures), 2)

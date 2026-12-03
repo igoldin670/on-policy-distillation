@@ -223,6 +223,25 @@ class SFTTensorTests(unittest.TestCase):
         self.assertEqual(generate.call_args.kwargs["input_ids"].tolist(), [[2]])
         self.assertEqual(evaluation["rows"][0]["prompt_token_ids"], [2])
         self.assertTrue(model.training)
+        sampling_policy = {
+            "max_new_tokens": 2,
+            "do_sample": True,
+            "num_beams": 1,
+            "top_p": 0.95,
+            "top_k": 0,
+            "temperature": 1.0,
+            "pad_token_id": 1,
+            "eos_token_id": 1,
+        }
+        arguments = (model, tokenizer, [example], sampling_policy, "cpu", None)
+        with self.assertRaisesRegex(ValueError, "greedy"):
+            generate_evaluation(*arguments)
+        with redirect_stdout(io.StringIO()):
+            torch.manual_seed(42)
+            sampled = generate_evaluation(*arguments, allow_sampling=True)
+            torch.manual_seed(42)
+            replay = generate_evaluation(*arguments, allow_sampling=True)
+        self.assertEqual(sampled["rows"], replay["rows"])
 
     def test_response_loss_matches_huggingface_internal_shift(self):
         model = tiny_model().eval()

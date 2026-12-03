@@ -1,10 +1,12 @@
-# Run the Stable-OPD recovery pilot on Amarel
+# Reproduce the Stable-OPD recovery pilot on Amarel
 
-The active experiment is the eight-update Stable-OPD pilot in
+This guide reproduces the completed eight-update Stable-OPD pilot in
 [Notebook 04](notebooks/04_on_policy_distillation.ipynb). It starts from the
 verified Qwen3.8-profile supervised run in
 [Notebook 03](notebooks/03_sft_cold_start.ipynb). Prior student checkpoints
-serve as evidence for the repetition probe.
+serve as evidence for the repetition probe. Notebook 03 remains the accepted
+checkpoint. See the [published findings](docs/on_policy_distillation_research_findings.pdf)
+and [CPU and GPU diagnostic commands](scripts/README.md) for the follow-up work.
 
 ## 1. Check the allocation and the starting artifacts
 

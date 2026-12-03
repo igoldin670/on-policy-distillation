@@ -294,6 +294,7 @@ def generate_evaluation(
     *,
     progress_interval=1,
     use_model_defaults=None,
+    allow_sampling=False,
 ) -> dict:
     """Generate from question-only prompts; never supply worked solutions."""
     import torch
@@ -303,7 +304,7 @@ def generate_evaluation(
     policy.use_cache = True
     if type(progress_interval) is not int or progress_interval < 1:
         raise ValueError("progress_interval must be a positive integer.")
-    if policy.do_sample or policy.num_beams != 1:
+    if policy.num_beams != 1 or (policy.do_sample and not allow_sampling):
         raise ValueError("Use Notebook 02's greedy one-beam evaluation policy.")
     eos = policy.eos_token_id
     eos_ids = {eos} if isinstance(eos, int) else set(eos or [])

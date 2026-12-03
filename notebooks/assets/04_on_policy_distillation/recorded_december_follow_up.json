@@ -1,0 +1,850 @@
+{
+  "evidence_cutoff": "2026-12-03",
+  "scope": "Selected verified metrics from Amarel reports. Full responses and checkpoints are retained separately.",
+  "validation_questions": 64,
+  "held_out_test_used": false,
+  "accepted_checkpoint": "Notebook 03 supervised student",
+  "matched_supervised_controls": {
+    "gsm8k_only": {
+      "job": 64646845,
+      "report_archive": "report_pilot_complete_0008_20261202T114037370643Z.zip",
+      "archive_sha256": "a5651473f519f747eee2b198d457abf63deceff1c8f38a5f25ffecaf41ee7312",
+      "verified_report_files": 72,
+      "updates": 8,
+      "strict_matches": 19,
+      "correct_format": 57,
+      "prose_matches": 19,
+      "token_limit_stops": 7,
+      "newly_capped_example_ids": [
+        "gsm8k/train/3065"
+      ],
+      "reference_nll": 0.7663887208651687
+    },
+    "worked_ce_and_teacher_kl": {
+      "job": 64647453,
+      "report_archive": "report_pilot_complete_0008_20261202T122500894798Z.zip",
+      "archive_sha256": "a4f878ec6f3c77bb04e027dabd5e053f3ddf7ebf9ac0c9c93cfd3756027a70eb",
+      "verified_report_files": 75,
+      "updates": 8,
+      "strict_matches": 19,
+      "correct_format": 56,
+      "prose_matches": 19,
+      "token_limit_stops": 8,
+      "newly_capped_example_ids": [
+        "gsm8k/train/3065",
+        "gsm8k/train/1756",
+        "gsm8k/train/1653",
+        "gsm8k/train/4638"
+      ],
+      "reference_nll": 0.7667004032409045
+    },
+    "checked_teacher_solutions": {
+      "job": 64658711,
+      "report_archive": "report_pilot_complete_0008_20261202T205930262305Z.zip",
+      "archive_sha256": "8b247810cd7ac56435f7730b51557d7c8b17578d2972dacbe4969b46538f5648",
+      "verified_report_files": 74,
+      "updates": 8,
+      "strict_matches": 15,
+      "correct_format": 55,
+      "prose_matches": 15,
+      "token_limit_stops": 8,
+      "newly_capped_example_ids": [
+        "gsm8k/train/3370",
+        "gsm8k/train/3065",
+        "gsm8k/train/1756",
+        "gsm8k/train/139",
+        "gsm8k/train/4638"
+      ],
+      "reference_nll": 0.7676647670627651,
+      "training_target_sources": {
+        "gsm8k": 48,
+        "teacher": 16
+      },
+      "paired_strict_difference_vs_ce": {
+        "difference_second_minus_first": -0.0625,
+        "paired_bootstrap_95_interval": [
+          -0.125,
+          -0.015625
+        ],
+        "questions": 64,
+        "bootstrap_seed": 2026,
+        "bootstrap_repetitions": 10000,
+        "scope": "Question-sampling uncertainty conditional on one fixed training seed."
+      }
+    }
+  },
+  "frozen_decoding": {
+    "job": 64659832,
+    "source_inventory_sha256": "03f0a744f472265e8a5491f833adec791d651afee25f8ac4ab6e533ffe13a878",
+    "source_files_verified": 21,
+    "sampling_seeds": [
+      42,
+      123,
+      2026
+    ],
+    "max_new_tokens": 512,
+    "top_p": 0.95,
+    "temperature": 1.0,
+    "validation_groups": {
+      "nov28_newly_capped": [
+        "gsm8k/train/1653",
+        "gsm8k/train/191",
+        "gsm8k/train/2674",
+        "gsm8k/train/3065",
+        "gsm8k/train/3370",
+        "gsm8k/train/3431",
+        "gsm8k/train/3541",
+        "gsm8k/train/3711",
+        "gsm8k/train/400",
+        "gsm8k/train/4638",
+        "gsm8k/train/5298",
+        "gsm8k/train/591",
+        "gsm8k/train/6534",
+        "gsm8k/train/6986"
+      ],
+      "colab_teacher_probe": [
+        "gsm8k/train/1736",
+        "gsm8k/train/3356",
+        "gsm8k/train/400",
+        "gsm8k/train/5235",
+        "gsm8k/train/591",
+        "gsm8k/train/801"
+      ]
+    },
+    "counts": {
+      "nov28_newly_capped": {
+        "sft03": {
+          "greedy": {
+            "generations": 14,
+            "repeats_phrase_three_times": 0,
+            "ended_with_eos": 14,
+            "hit_token_limit": 0,
+            "strict_correct": 0,
+            "prose_correct": 0,
+            "mean_duplicate_fourgram_fraction": 0.1994686031264204,
+            "max_phrase_occurrences": 1,
+            "mean_response_tokens": 93.14285714285714,
+            "archived_exact_matches": 14
+          },
+          "top_p": {
+            "generations": 42,
+            "repeats_phrase_three_times": 0,
+            "ended_with_eos": 42,
+            "hit_token_limit": 0,
+            "strict_correct": 4,
+            "prose_correct": 3,
+            "mean_duplicate_fourgram_fraction": 0.14146144222096582,
+            "max_phrase_occurrences": 1,
+            "mean_response_tokens": 126.47619047619048,
+            "by_seed": {
+              "42": {
+                "generations": 14,
+                "repeats_phrase_three_times": 0,
+                "ended_with_eos": 14,
+                "hit_token_limit": 0,
+                "strict_correct": 2,
+                "prose_correct": 2,
+                "mean_duplicate_fourgram_fraction": 0.13372053712670523,
+                "max_phrase_occurrences": 1,
+                "mean_response_tokens": 119.57142857142857
+              },
+              "123": {
+                "generations": 14,
+                "repeats_phrase_three_times": 0,
+                "ended_with_eos": 14,
+                "hit_token_limit": 0,
+                "strict_correct": 2,
+                "prose_correct": 1,
+                "mean_duplicate_fourgram_fraction": 0.17310444493614066,
+                "max_phrase_occurrences": 1,
+                "mean_response_tokens": 145.07142857142858
+              },
+              "2026": {
+                "generations": 14,
+                "repeats_phrase_three_times": 0,
+                "ended_with_eos": 14,
+                "hit_token_limit": 0,
+                "strict_correct": 0,
+                "prose_correct": 0,
+                "mean_duplicate_fourgram_fraction": 0.11755934460005162,
+                "max_phrase_occurrences": 1,
+                "mean_response_tokens": 114.78571428571429
+              }
+            }
+          }
+        },
+        "mixed_step12": {
+          "greedy": {
+            "generations": 14,
+            "repeats_phrase_three_times": 10,
+            "ended_with_eos": 0,
+            "hit_token_limit": 14,
+            "strict_correct": 0,
+            "prose_correct": 0,
+            "mean_duplicate_fourgram_fraction": 0.8443727196182992,
+            "max_phrase_occurrences": 30,
+            "mean_response_tokens": 512.0,
+            "archived_exact_matches": 14
+          },
+          "top_p": {
+            "generations": 42,
+            "repeats_phrase_three_times": 0,
+            "ended_with_eos": 33,
+            "hit_token_limit": 9,
+            "strict_correct": 2,
+            "prose_correct": 2,
+            "mean_duplicate_fourgram_fraction": 0.18202486677147658,
+            "max_phrase_occurrences": 2,
+            "mean_response_tokens": 256.04761904761904,
+            "by_seed": {
+              "42": {
+                "generations": 14,
+                "repeats_phrase_three_times": 0,
+                "ended_with_eos": 11,
+                "hit_token_limit": 3,
+                "strict_correct": 0,
+                "prose_correct": 0,
+                "mean_duplicate_fourgram_fraction": 0.1642202369729763,
+                "max_phrase_occurrences": 2,
+                "mean_response_tokens": 265.2857142857143
+              },
+              "123": {
+                "generations": 14,
+                "repeats_phrase_three_times": 0,
+                "ended_with_eos": 11,
+                "hit_token_limit": 3,
+                "strict_correct": 2,
+                "prose_correct": 2,
+                "mean_duplicate_fourgram_fraction": 0.2022656221221248,
+                "max_phrase_occurrences": 1,
+                "mean_response_tokens": 243.07142857142858
+              },
+              "2026": {
+                "generations": 14,
+                "repeats_phrase_three_times": 0,
+                "ended_with_eos": 11,
+                "hit_token_limit": 3,
+                "strict_correct": 0,
+                "prose_correct": 0,
+                "mean_duplicate_fourgram_fraction": 0.17958874121932863,
+                "max_phrase_occurrences": 1,
+                "mean_response_tokens": 259.7857142857143
+              }
+            }
+          }
+        }
+      },
+      "colab_teacher_probe": {
+        "sft03": {
+          "greedy": {
+            "generations": 6,
+            "repeats_phrase_three_times": 0,
+            "ended_with_eos": 5,
+            "hit_token_limit": 1,
+            "strict_correct": 3,
+            "prose_correct": 3,
+            "mean_duplicate_fourgram_fraction": 0.19714132272576812,
+            "max_phrase_occurrences": 1,
+            "mean_response_tokens": 154.33333333333334,
+            "archived_exact_matches": 6
+          },
+          "top_p": {
+            "generations": 18,
+            "repeats_phrase_three_times": 0,
+            "ended_with_eos": 18,
+            "hit_token_limit": 0,
+            "strict_correct": 7,
+            "prose_correct": 7,
+            "mean_duplicate_fourgram_fraction": 0.09518706253742493,
+            "max_phrase_occurrences": 1,
+            "mean_response_tokens": 118.11111111111111,
+            "by_seed": {
+              "42": {
+                "generations": 6,
+                "repeats_phrase_three_times": 0,
+                "ended_with_eos": 6,
+                "hit_token_limit": 0,
+                "strict_correct": 1,
+                "prose_correct": 1,
+                "mean_duplicate_fourgram_fraction": 0.07564423176620517,
+                "max_phrase_occurrences": 1,
+                "mean_response_tokens": 134.0
+              },
+              "123": {
+                "generations": 6,
+                "repeats_phrase_three_times": 0,
+                "ended_with_eos": 6,
+                "hit_token_limit": 0,
+                "strict_correct": 3,
+                "prose_correct": 3,
+                "mean_duplicate_fourgram_fraction": 0.11847789843674299,
+                "max_phrase_occurrences": 1,
+                "mean_response_tokens": 117.66666666666667
+              },
+              "2026": {
+                "generations": 6,
+                "repeats_phrase_three_times": 0,
+                "ended_with_eos": 6,
+                "hit_token_limit": 0,
+                "strict_correct": 3,
+                "prose_correct": 3,
+                "mean_duplicate_fourgram_fraction": 0.09143905740932658,
+                "max_phrase_occurrences": 1,
+                "mean_response_tokens": 102.66666666666667
+              }
+            }
+          }
+        },
+        "mixed_step12": {
+          "greedy": {
+            "generations": 6,
+            "repeats_phrase_three_times": 1,
+            "ended_with_eos": 3,
+            "hit_token_limit": 3,
+            "strict_correct": 3,
+            "prose_correct": 2,
+            "mean_duplicate_fourgram_fraction": 0.4590634304234156,
+            "max_phrase_occurrences": 20,
+            "mean_response_tokens": 299.8333333333333,
+            "archived_exact_matches": 6
+          },
+          "top_p": {
+            "generations": 18,
+            "repeats_phrase_three_times": 0,
+            "ended_with_eos": 13,
+            "hit_token_limit": 5,
+            "strict_correct": 1,
+            "prose_correct": 1,
+            "mean_duplicate_fourgram_fraction": 0.16102627605568462,
+            "max_phrase_occurrences": 2,
+            "mean_response_tokens": 295.1666666666667,
+            "by_seed": {
+              "42": {
+                "generations": 6,
+                "repeats_phrase_three_times": 0,
+                "ended_with_eos": 4,
+                "hit_token_limit": 2,
+                "strict_correct": 1,
+                "prose_correct": 1,
+                "mean_duplicate_fourgram_fraction": 0.15651033913828513,
+                "max_phrase_occurrences": 1,
+                "mean_response_tokens": 327.5
+              },
+              "123": {
+                "generations": 6,
+                "repeats_phrase_three_times": 0,
+                "ended_with_eos": 4,
+                "hit_token_limit": 2,
+                "strict_correct": 0,
+                "prose_correct": 0,
+                "mean_duplicate_fourgram_fraction": 0.18210047674557436,
+                "max_phrase_occurrences": 1,
+                "mean_response_tokens": 308.6666666666667
+              },
+              "2026": {
+                "generations": 6,
+                "repeats_phrase_three_times": 0,
+                "ended_with_eos": 5,
+                "hit_token_limit": 1,
+                "strict_correct": 0,
+                "prose_correct": 0,
+                "mean_duplicate_fourgram_fraction": 0.14446801228319453,
+                "max_phrase_occurrences": 2,
+                "mean_response_tokens": 249.33333333333334
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "matched_repeat_prefixes": {
+    "job": 64686440,
+    "source_inventory_sha256": "31bd15d1a5bba7554e3e51c192970019a10a96376c8400d54e4b3267cae744b8",
+    "source_files_verified": 5,
+    "cases": [
+      "gsm8k/train/3370",
+      "gsm8k/train/3065",
+      "gsm8k/train/3541",
+      "gsm8k/train/400",
+      "gsm8k/train/5298",
+      "gsm8k/train/6986"
+    ],
+    "excluded": [
+      "gsm8k/train/3711",
+      "gsm8k/train/191",
+      "gsm8k/train/2674",
+      "gsm8k/train/4638"
+    ],
+    "summary": {
+      "mean_repeat_token_log_probability": {
+        "1": {
+          "sft03": -0.16807077825069427,
+          "mixed_step12": -0.14213372021913528,
+          "median_paired_update12_minus_start": 0.01486874744296074
+        },
+        "2": {
+          "sft03": -0.08684615045785904,
+          "mixed_step12": -0.07325133681297302,
+          "median_paired_update12_minus_start": 0.006333453580737114
+        },
+        "3": {
+          "sft03": -0.051031528040766716,
+          "mixed_step12": -0.046418897807598114,
+          "median_paired_update12_minus_start": 0.0003951955586671829
+        }
+      },
+      "stop_log_probability": {
+        "1": {
+          "sft03": -12.784875869750977,
+          "mixed_step12": -10.885047912597656,
+          "median_paired_update12_minus_start": 1.8359360694885254
+        },
+        "2": {
+          "sft03": -11.84181022644043,
+          "mixed_step12": -9.938483238220215,
+          "median_paired_update12_minus_start": 1.7419917583465576
+        },
+        "3": {
+          "sft03": -10.62476921081543,
+          "mixed_step12": -9.125456809997559,
+          "median_paired_update12_minus_start": 1.5591259002685547
+        }
+      }
+    },
+    "measurements": [
+      {
+        "example_id": "gsm8k/train/3370",
+        "copies_in_prefix": 1,
+        "prefix_token_count": 216,
+        "repeat_token_count": 22,
+        "first_repeat_token_probability": 0.9945514671997768,
+        "line_log_probability": -5.0423688888549805,
+        "mean_repeat_token_log_probability": -0.22919858992099762,
+        "stop_probability": 0.000706671722512281,
+        "stop_log_probability": -7.254944324493408,
+        "checkpoint": "sft03"
+      },
+      {
+        "example_id": "gsm8k/train/3370",
+        "copies_in_prefix": 2,
+        "prefix_token_count": 238,
+        "repeat_token_count": 22,
+        "first_repeat_token_probability": 0.9956235146381059,
+        "line_log_probability": -4.6347150802612305,
+        "mean_repeat_token_log_probability": -0.2106688767671585,
+        "stop_probability": 0.0016965807497152905,
+        "stop_log_probability": -6.379140377044678,
+        "checkpoint": "sft03"
+      },
+      {
+        "example_id": "gsm8k/train/3370",
+        "copies_in_prefix": 3,
+        "prefix_token_count": 260,
+        "repeat_token_count": 22,
+        "first_repeat_token_probability": 0.9963752765531236,
+        "line_log_probability": -3.53572678565979,
+        "mean_repeat_token_log_probability": -0.16071486473083496,
+        "stop_probability": 0.0024701847968418345,
+        "stop_log_probability": -6.003462314605713,
+        "checkpoint": "sft03"
+      },
+      {
+        "example_id": "gsm8k/train/3065",
+        "copies_in_prefix": 1,
+        "prefix_token_count": 152,
+        "repeat_token_count": 33,
+        "first_repeat_token_probability": 0.9981142148526955,
+        "line_log_probability": -4.510198593139648,
+        "mean_repeat_token_log_probability": -0.13667269051074982,
+        "stop_probability": 1.310530845070818e-06,
+        "stop_log_probability": -13.54507827758789,
+        "checkpoint": "sft03"
+      },
+      {
+        "example_id": "gsm8k/train/3065",
+        "copies_in_prefix": 2,
+        "prefix_token_count": 185,
+        "repeat_token_count": 33,
+        "first_repeat_token_probability": 0.998284070711139,
+        "line_log_probability": -1.7452058792114258,
+        "mean_repeat_token_log_probability": -0.0528850294649601,
+        "stop_probability": 6.584005922048034e-06,
+        "stop_log_probability": -11.930867195129395,
+        "checkpoint": "sft03"
+      },
+      {
+        "example_id": "gsm8k/train/3065",
+        "copies_in_prefix": 3,
+        "prefix_token_count": 218,
+        "repeat_token_count": 33,
+        "first_repeat_token_probability": 0.9989650243470366,
+        "line_log_probability": -0.9257293939590454,
+        "mean_repeat_token_log_probability": -0.028052406385540962,
+        "stop_probability": 2.019782626960382e-05,
+        "stop_log_probability": -10.809935569763184,
+        "checkpoint": "sft03"
+      },
+      {
+        "example_id": "gsm8k/train/3541",
+        "copies_in_prefix": 1,
+        "prefix_token_count": 115,
+        "repeat_token_count": 24,
+        "first_repeat_token_probability": 0.3183695906059229,
+        "line_log_probability": -6.246687412261963,
+        "mean_repeat_token_log_probability": -0.2602786421775818,
+        "stop_probability": 1.74734027069167e-06,
+        "stop_log_probability": -13.257415771484375,
+        "checkpoint": "sft03"
+      },
+      {
+        "example_id": "gsm8k/train/3541",
+        "copies_in_prefix": 2,
+        "prefix_token_count": 139,
+        "repeat_token_count": 24,
+        "first_repeat_token_probability": 0.5303260794110985,
+        "line_log_probability": -3.042787551879883,
+        "mean_repeat_token_log_probability": -0.12678281962871552,
+        "stop_probability": 7.867633357272322e-06,
+        "stop_log_probability": -11.752753257751465,
+        "checkpoint": "sft03"
+      },
+      {
+        "example_id": "gsm8k/train/3541",
+        "copies_in_prefix": 3,
+        "prefix_token_count": 163,
+        "repeat_token_count": 24,
+        "first_repeat_token_probability": 0.49931394385317424,
+        "line_log_probability": -1.9091503620147705,
+        "mean_repeat_token_log_probability": -0.0795479342341423,
+        "stop_probability": 2.925082288482275e-05,
+        "stop_log_probability": -10.439602851867676,
+        "checkpoint": "sft03"
+      },
+      {
+        "example_id": "gsm8k/train/400",
+        "copies_in_prefix": 1,
+        "prefix_token_count": 177,
+        "repeat_token_count": 23,
+        "first_repeat_token_probability": 0.9777791666964507,
+        "line_log_probability": -4.060546875,
+        "mean_repeat_token_log_probability": -0.17654551565647125,
+        "stop_probability": 2.8809182830121195e-06,
+        "stop_log_probability": -12.757401466369629,
+        "checkpoint": "sft03"
+      },
+      {
+        "example_id": "gsm8k/train/400",
+        "copies_in_prefix": 2,
+        "prefix_token_count": 200,
+        "repeat_token_count": 23,
+        "first_repeat_token_probability": 0.9952399703655178,
+        "line_log_probability": -1.86126708984375,
+        "mean_repeat_token_log_probability": -0.08092465996742249,
+        "stop_probability": 6.533572518166612e-06,
+        "stop_log_probability": -11.938556671142578,
+        "checkpoint": "sft03"
+      },
+      {
+        "example_id": "gsm8k/train/400",
+        "copies_in_prefix": 3,
+        "prefix_token_count": 223,
+        "repeat_token_count": 23,
+        "first_repeat_token_probability": 0.9983189993280683,
+        "line_log_probability": -1.0890405178070068,
+        "mean_repeat_token_log_probability": -0.047349587082862854,
+        "stop_probability": 1.0788129260965591e-05,
+        "stop_log_probability": -11.437064170837402,
+        "checkpoint": "sft03"
+      },
+      {
+        "example_id": "gsm8k/train/5298",
+        "copies_in_prefix": 1,
+        "prefix_token_count": 253,
+        "repeat_token_count": 43,
+        "first_repeat_token_probability": 0.9961471565139499,
+        "line_log_probability": -6.8626298904418945,
+        "mean_repeat_token_log_probability": -0.1595960408449173,
+        "stop_probability": 7.027589248682979e-05,
+        "stop_log_probability": -9.563081741333008,
+        "checkpoint": "sft03"
+      },
+      {
+        "example_id": "gsm8k/train/5298",
+        "copies_in_prefix": 2,
+        "prefix_token_count": 296,
+        "repeat_token_count": 43,
+        "first_repeat_token_probability": 0.9957145122923339,
+        "line_log_probability": -3.989008665084839,
+        "mean_repeat_token_log_probability": -0.0927676409482956,
+        "stop_probability": 0.00042939869403422484,
+        "stop_log_probability": -7.753124713897705,
+        "checkpoint": "sft03"
+      },
+      {
+        "example_id": "gsm8k/train/5298",
+        "copies_in_prefix": 3,
+        "prefix_token_count": 339,
+        "repeat_token_count": 43,
+        "first_repeat_token_probability": 0.997756993709864,
+        "line_log_probability": -2.3526792526245117,
+        "mean_repeat_token_log_probability": -0.05471346899867058,
+        "stop_probability": 0.0008034638768927404,
+        "stop_log_probability": -7.126578330993652,
+        "checkpoint": "sft03"
+      },
+      {
+        "example_id": "gsm8k/train/6986",
+        "copies_in_prefix": 1,
+        "prefix_token_count": 174,
+        "repeat_token_count": 15,
+        "first_repeat_token_probability": 0.9972599926511637,
+        "line_log_probability": -2.3279476165771484,
+        "mean_repeat_token_log_probability": -0.15519651770591736,
+        "stop_probability": 2.7268859618855936e-06,
+        "stop_log_probability": -12.812350273132324,
+        "checkpoint": "sft03"
+      },
+      {
+        "example_id": "gsm8k/train/6986",
+        "copies_in_prefix": 2,
+        "prefix_token_count": 189,
+        "repeat_token_count": 15,
+        "first_repeat_token_probability": 0.9988226463547705,
+        "line_log_probability": -1.1411428451538086,
+        "mean_repeat_token_log_probability": -0.0760761946439743,
+        "stop_probability": 5.4230499440230684e-06,
+        "stop_log_probability": -12.124852180480957,
+        "checkpoint": "sft03"
+      },
+      {
+        "example_id": "gsm8k/train/6986",
+        "copies_in_prefix": 3,
+        "prefix_token_count": 204,
+        "repeat_token_count": 15,
+        "first_repeat_token_probability": 0.9995401828923514,
+        "line_log_probability": -0.6941789388656616,
+        "mean_repeat_token_log_probability": -0.04627859964966774,
+        "stop_probability": 1.0785228333038172e-05,
+        "stop_log_probability": -11.437333106994629,
+        "checkpoint": "sft03"
+      },
+      {
+        "example_id": "gsm8k/train/3370",
+        "copies_in_prefix": 1,
+        "prefix_token_count": 216,
+        "repeat_token_count": 22,
+        "first_repeat_token_probability": 0.9879315732629315,
+        "line_log_probability": -2.646027088165283,
+        "mean_repeat_token_log_probability": -0.12027396261692047,
+        "stop_probability": 0.0035643924323643487,
+        "stop_log_probability": -5.636761665344238,
+        "checkpoint": "mixed_step12"
+      },
+      {
+        "example_id": "gsm8k/train/3370",
+        "copies_in_prefix": 2,
+        "prefix_token_count": 238,
+        "repeat_token_count": 22,
+        "first_repeat_token_probability": 0.9839540773373652,
+        "line_log_probability": -1.8833314180374146,
+        "mean_repeat_token_log_probability": -0.08560597896575928,
+        "stop_probability": 0.008514135893163249,
+        "stop_log_probability": -4.766027450561523,
+        "checkpoint": "mixed_step12"
+      },
+      {
+        "example_id": "gsm8k/train/3370",
+        "copies_in_prefix": 3,
+        "prefix_token_count": 260,
+        "repeat_token_count": 22,
+        "first_repeat_token_probability": 0.9882642116438053,
+        "line_log_probability": -1.3232331275939941,
+        "mean_repeat_token_log_probability": -0.060146961361169815,
+        "stop_probability": 0.008551152702659857,
+        "stop_log_probability": -4.761689186096191,
+        "checkpoint": "mixed_step12"
+      },
+      {
+        "example_id": "gsm8k/train/3065",
+        "copies_in_prefix": 1,
+        "prefix_token_count": 152,
+        "repeat_token_count": 33,
+        "first_repeat_token_probability": 0.9957340137990471,
+        "line_log_probability": -4.038307189941406,
+        "mean_repeat_token_log_probability": -0.12237294763326645,
+        "stop_probability": 8.481592723005496e-06,
+        "stop_log_probability": -11.6776123046875,
+        "checkpoint": "mixed_step12"
+      },
+      {
+        "example_id": "gsm8k/train/3065",
+        "copies_in_prefix": 2,
+        "prefix_token_count": 185,
+        "repeat_token_count": 33,
+        "first_repeat_token_probability": 0.9965799399949885,
+        "line_log_probability": -1.6872062683105469,
+        "mean_repeat_token_log_probability": -0.051127463579177856,
+        "stop_probability": 4.2756188837983596e-05,
+        "stop_log_probability": -10.059996604919434,
+        "checkpoint": "mixed_step12"
+      },
+      {
+        "example_id": "gsm8k/train/3065",
+        "copies_in_prefix": 3,
+        "prefix_token_count": 218,
+        "repeat_token_count": 33,
+        "first_repeat_token_probability": 0.9979587820910052,
+        "line_log_probability": -1.0275688171386719,
+        "mean_repeat_token_log_probability": -0.031138449907302856,
+        "stop_probability": 0.0001159828774973277,
+        "stop_log_probability": -9.062067985534668,
+        "checkpoint": "mixed_step12"
+      },
+      {
+        "example_id": "gsm8k/train/3541",
+        "copies_in_prefix": 1,
+        "prefix_token_count": 115,
+        "repeat_token_count": 24,
+        "first_repeat_token_probability": 0.2425931695235331,
+        "line_log_probability": -6.415826797485352,
+        "mean_repeat_token_log_probability": -0.26732611656188965,
+        "stop_probability": 5.5923366659711226e-06,
+        "stop_log_probability": -12.09411334991455,
+        "checkpoint": "mixed_step12"
+      },
+      {
+        "example_id": "gsm8k/train/3541",
+        "copies_in_prefix": 2,
+        "prefix_token_count": 139,
+        "repeat_token_count": 24,
+        "first_repeat_token_probability": 0.4419432500690783,
+        "line_log_probability": -3.1642889976501465,
+        "mean_repeat_token_log_probability": -0.1318453848361969,
+        "stop_probability": 2.432902850151415e-05,
+        "stop_log_probability": -10.62384033203125,
+        "checkpoint": "mixed_step12"
+      },
+      {
+        "example_id": "gsm8k/train/3541",
+        "copies_in_prefix": 3,
+        "prefix_token_count": 163,
+        "repeat_token_count": 24,
+        "first_repeat_token_probability": 0.4718750210685379,
+        "line_log_probability": -1.933795690536499,
+        "mean_repeat_token_log_probability": -0.08057482540607452,
+        "stop_probability": 9.05198592767991e-05,
+        "stop_log_probability": -9.309941291809082,
+        "checkpoint": "mixed_step12"
+      },
+      {
+        "example_id": "gsm8k/train/400",
+        "copies_in_prefix": 1,
+        "prefix_token_count": 177,
+        "repeat_token_count": 23,
+        "first_repeat_token_probability": 0.9754590069571999,
+        "line_log_probability": -3.22251033782959,
+        "mean_repeat_token_log_probability": -0.14010915160179138,
+        "stop_probability": 1.860648841862993e-05,
+        "stop_log_probability": -10.892000198364258,
+        "checkpoint": "mixed_step12"
+      },
+      {
+        "example_id": "gsm8k/train/400",
+        "copies_in_prefix": 2,
+        "prefix_token_count": 200,
+        "repeat_token_count": 23,
+        "first_repeat_token_probability": 0.9933670203842452,
+        "line_log_probability": -1.6103522777557373,
+        "mean_repeat_token_log_probability": -0.0700153186917305,
+        "stop_probability": 5.45185323203622e-05,
+        "stop_log_probability": -9.816969871520996,
+        "checkpoint": "mixed_step12"
+      },
+      {
+        "example_id": "gsm8k/train/400",
+        "copies_in_prefix": 3,
+        "prefix_token_count": 223,
+        "repeat_token_count": 23,
+        "first_repeat_token_probability": 0.9975231397562003,
+        "line_log_probability": -1.050534963607788,
+        "mean_repeat_token_log_probability": -0.04567543417215347,
+        "stop_probability": 0.00010217274134987961,
+        "stop_log_probability": -9.18884563446045,
+        "checkpoint": "mixed_step12"
+      },
+      {
+        "example_id": "gsm8k/train/5298",
+        "copies_in_prefix": 1,
+        "prefix_token_count": 253,
+        "repeat_token_count": 43,
+        "first_repeat_token_probability": 0.9917211238122435,
+        "line_log_probability": -6.1988067626953125,
+        "mean_repeat_token_log_probability": -0.1441582888364792,
+        "stop_probability": 0.00042790434927480016,
+        "stop_log_probability": -7.756610870361328,
+        "checkpoint": "mixed_step12"
+      },
+      {
+        "example_id": "gsm8k/train/5298",
+        "copies_in_prefix": 2,
+        "prefix_token_count": 296,
+        "repeat_token_count": 43,
+        "first_repeat_token_probability": 0.9907723594391448,
+        "line_log_probability": -2.941572427749634,
+        "mean_repeat_token_log_probability": -0.06840866059064865,
+        "stop_probability": 0.001914086332567384,
+        "stop_log_probability": -6.258514881134033,
+        "checkpoint": "mixed_step12"
+      },
+      {
+        "example_id": "gsm8k/train/5298",
+        "copies_in_prefix": 3,
+        "prefix_token_count": 339,
+        "repeat_token_count": 43,
+        "first_repeat_token_probability": 0.9933089127930095,
+        "line_log_probability": -1.6903488636016846,
+        "mean_repeat_token_log_probability": -0.03931043669581413,
+        "stop_probability": 0.003163127218334733,
+        "stop_log_probability": -5.756194114685059,
+        "checkpoint": "mixed_step12"
+      },
+      {
+        "example_id": "gsm8k/train/6986",
+        "copies_in_prefix": 1,
+        "prefix_token_count": 174,
+        "repeat_token_count": 15,
+        "first_repeat_token_probability": 0.9951594482482213,
+        "line_log_probability": -2.2461438179016113,
+        "mean_repeat_token_log_probability": -0.14974293112754822,
+        "stop_probability": 1.8867010695775958e-05,
+        "stop_log_probability": -10.878095626831055,
+        "checkpoint": "mixed_step12"
+      },
+      {
+        "example_id": "gsm8k/train/6986",
+        "copies_in_prefix": 2,
+        "prefix_token_count": 189,
+        "repeat_token_count": 15,
+        "first_repeat_token_probability": 0.997915806099562,
+        "line_log_probability": -1.1473102569580078,
+        "mean_repeat_token_log_probability": -0.07648735493421555,
+        "stop_probability": 3.5314972387780296e-05,
+        "stop_log_probability": -10.251203536987305,
+        "checkpoint": "mixed_step12"
+      },
+      {
+        "example_id": "gsm8k/train/6986",
+        "copies_in_prefix": 3,
+        "prefix_token_count": 204,
+        "repeat_token_count": 15,
+        "first_repeat_token_probability": 0.9989807276457084,
+        "line_log_probability": -0.7074353694915771,
+        "mean_repeat_token_log_probability": -0.047162361443042755,
+        "stop_probability": 7.027837228218841e-05,
+        "stop_log_probability": -9.5630464553833,
+        "checkpoint": "mixed_step12"
+      }
+    ]
+  }
+}
