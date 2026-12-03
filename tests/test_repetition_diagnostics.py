@@ -11,11 +11,13 @@ import zipfile
 from contextlib import redirect_stdout
 from dataclasses import asdict
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import test_opd as fixtures
 import torch
 
+from scripts.probe_repeat_growth import score_case
 from src.evaluation import rescore_response_rows
 from src.opd_diagnostics import probe_checkpoint_set, stopping_statistics
 from src.pipeline import stable_safety_policy
@@ -36,6 +38,32 @@ from src.training_safety import (
 from src.utils import sha256_file, verify_inventory, write_inventory, write_json
 
 BASELINE = {"questions": 64, "format_compliance": 56 / 64, "token_limit_stops": 8}
+
+
+class RepeatGrowthTests(unittest.TestCase):
+    def test_scores_the_next_copy_and_both_end_tokens_at_each_boundary(self):
+        case = {
+            "example_id": "unit/0",
+            "prompt_token_ids": [0],
+            "response_before_loop_ids": [1],
+            "repeat_token_ids": [2, 3],
+        }
+
+        def forward(input_ids, *, use_cache):
+            self.assertFalse(use_cache)
+            self.assertEqual(input_ids.tolist(), [[0, 1, 2, 3, 2, 3, 2, 3, 2, 3]])
+            logits = torch.zeros(1, 10, 6)
+            for copies in (1, 2, 3):
+                logits[0, 1 + copies * 2, 2] = copies
+            return SimpleNamespace(logits=logits)
+
+        for copies, row in enumerate(score_case(forward, case, [4, 5], "cpu", None), 1):
+            normalizer = math.exp(copies) + 5
+            self.assertEqual(row["prefix_token_count"], 2 + 2 * copies)
+            self.assertAlmostEqual(
+                row["line_log_probability"], copies - math.log(normalizer) - math.log(6), places=6
+            )
+            self.assertAlmostEqual(row["stop_probability"], 2 / normalizer, places=6)
 
 
 class ValidationGuardTests(unittest.TestCase):

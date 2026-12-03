@@ -65,6 +65,11 @@ def run_training_arm(
 
     # The historical EOS comparison supplies an independent recipe per arm.
     config = run_config if run_config is not None else context["config"]
+    if arm not in {"sft_control", "on_policy", "supervised_kd"}:
+        raise ValueError("Choose supervised cold start, on-policy KD, or fixed-prefix KD.")
+    kd_arm = arm != "sft_control"
+    if kd_arm and teacher is None:
+        raise ValueError("Distillation needs the frozen teacher.")
     student_count = context.get("student_responses_per_update")
     audit_options = {}
     if student_count is not None:
@@ -81,6 +86,10 @@ def run_training_arm(
         audit_options["student_responses_per_update"] = student_count
     elif reference is not None:
         raise ValueError("The frozen reference is only used by the Stable-OPD pilot.")
+    elif arm == "supervised_kd":
+        audit_options["student_responses_per_update"] = 0
+    elif kd_arm and context.get("require_starting_quality"):
+        audit_options["student_responses_per_update"] = config.accumulation_steps
     run_directory = (
         Path(output_directory) if output_directory is not None else context["run_directory"]
     )
@@ -100,7 +109,8 @@ def run_training_arm(
 
     # The new policy qualifies KD pilots. The fixed supervised control keeps
     # its existing recipe and cannot overwrite a KD accepted-checkpoint pointer.
-    safety_policy = context.get("safety_policy") if arm == "on_policy" else None
+    safety_policy = context.get("safety_policy") if kd_arm else None
+    strict_promotion = reference is not None or context.get("require_starting_quality", False)
     if reference is not None and (safety_policy is None or safety_policy.version != 3):
         raise ValueError("Stable-OPD requires the generated-validation safety policy.")
     baseline_accuracy = (
@@ -113,7 +123,7 @@ def run_training_arm(
         )
 
     def assess_health():
-        if safety_policy is not None or arm == "on_policy":
+        if kd_arm:
             return context["training_health"](
                 history,
                 config,
@@ -130,10 +140,6 @@ def run_training_arm(
         return "health_paused"
 
     budget = SlurmBudget.from_environment()
-    if arm not in {"sft_control", "on_policy"}:
-        raise ValueError("Choose supervised cold start or on-policy training.")
-    if arm == "on_policy" and teacher is None:
-        raise ValueError("On-policy KD needs the frozen teacher.")
     target_steps = config.optimizer_steps if stop_after_steps is None else stop_after_steps
     if type(target_steps) is not int or not 1 <= target_steps <= config.optimizer_steps:
         raise ValueError("The requested stage must end within the fixed experiment.")
@@ -201,7 +207,7 @@ def run_training_arm(
 
     def record_measurement(record, boundary_snapshot, measured):
         record["generated_validation"] = context["evaluation_summary"](measured, arm, "validation")
-        if reference is not None:
+        if strict_promotion:
             record["newly_capped_example_ids"] = newly_capped_questions(
                 context["starting_validation"], measured
             )
@@ -210,7 +216,7 @@ def run_training_arm(
                 run_directory, record, boundary_snapshot, signature, safety_policy, complete=True
             )
             assessment = assess_health()
-            passes = reference is None or all(
+            passes = not strict_promotion or all(
                 starting_quality_gates(
                     baseline_validation, record, context["starting_validation_loss"]
                 ).values()
@@ -225,7 +231,7 @@ def run_training_arm(
                     assessment=assessment,
                 )
         record_progress(record["step"], "validation", "completed")
-        if reference is not None:
+        if strict_promotion:
             counts = measured["scores"]["strict"]
             print(
                 f"Validation {record['step']}/{target_steps} | "
@@ -378,7 +384,7 @@ def run_training_arm(
         return result
 
     trajectory_path = run_directory / "training_trajectories.jsonl"
-    if arm == "on_policy":
+    if kd_arm:
         context["truncate_uncommitted_trajectories"](trajectory_path, completed_steps)
         context["validate_trajectory_log"](
             trajectory_path,
@@ -476,7 +482,7 @@ def run_training_arm(
     try:
         # A boundary snapshot can precede its validation. Finish that work before
         # generating the next group, using cached answers from interrupted evaluation.
-        if history and (reference is not None or "generated_validation" not in history[-1]):
+        if history and (strict_promotion or "generated_validation" not in history[-1]):
             measure_boundary(student, history[-1], f"{arm}_boundary_{len(history):04d}_validation")
         for update_index in range(completed_steps + 1, target_steps + 1):
             # Re-evaluate recovered validation BEFORE allowing another update.
@@ -501,31 +507,40 @@ def run_training_arm(
             ]
             step_started = time.perf_counter()
             student.train()
-            if arm == "on_policy":
-                # Generate the sampled responses before any student weights change.
-                record_progress(update_index, "student_generation")
-                trajectories = []
-                for example_index, example in enumerate(examples[:student_count]):
-                    if safety_policy is not None:
+            if kd_arm:
+                if arm == "on_policy":
+                    # Generate the sampled responses before any student weights change.
+                    record_progress(update_index, "student_generation")
+                    trajectories = []
+                    for example_index, example in enumerate(examples[:student_count]):
+                        if safety_policy is not None:
+                            budget.require_time()
+                            record_progress(
+                                update_index,
+                                "student_generation",
+                                example_index=example_index,
+                                example_id=example["example_id"],
+                            )
+                        trajectories.append(
+                            context["sample_trajectory"](
+                                student,
+                                context["tokenizer"],
+                                example,
+                                device=context["device"],
+                                dtype=context["compute_dtype"],
+                                max_new_tokens=config.max_response_length,
+                                stop_token_ids=context["stop_token_ids"],
+                                policy_step=update_index - 1,
+                            )
+                        )
+                else:
+                    record_progress(update_index, "fixed_reference_prefixes")
+                    trajectories = []
+                    for example in examples:
                         budget.require_time()
-                        record_progress(
-                            update_index,
-                            "student_generation",
-                            example_index=example_index,
-                            example_id=example["example_id"],
+                        trajectories.append(
+                            reference_trajectory(example, context, update_index - 1)
                         )
-                    trajectories.append(
-                        context["sample_trajectory"](
-                            student,
-                            context["tokenizer"],
-                            example,
-                            device=context["device"],
-                            dtype=context["compute_dtype"],
-                            max_new_tokens=config.max_response_length,
-                            stop_token_ids=context["stop_token_ids"],
-                            policy_step=update_index - 1,
-                        )
-                    )
                 if reference is not None:
                     worked = examples[student_count:]
                     from src.opd import backward_stable_group
@@ -600,7 +615,7 @@ def run_training_arm(
                     }
                     for index in range(torch.cuda.device_count())
                 ]
-            if arm == "on_policy":
+            if kd_arm:
                 context["append_trajectories"](trajectory_path, trajectories)
                 del trajectories
             history.append(record)
@@ -625,12 +640,12 @@ def run_training_arm(
             )
             interval = (
                 config.pilot_check_interval
-                if arm == "on_policy" and update_index <= config.pilot_updates
+                if kd_arm and update_index <= config.pilot_updates
                 else config.checkpoint_interval
             )
             validation_interval = (
                 config.pilot_check_interval
-                if arm == "on_policy" and update_index <= config.pilot_updates
+                if kd_arm and update_index <= config.pilot_updates
                 else config.validation_interval
             )
             boundary = (
@@ -710,7 +725,7 @@ def run_training_arm(
     )
     del optimizer, scheduler, scaler
     context["release_cuda_memory"]()
-    if arm == "on_policy":
+    if kd_arm:
         context["validate_trajectory_log"](
             trajectory_path,
             context["train_examples"],

@@ -36,12 +36,15 @@ class SlurmBudget:
         job = os.environ.get("SLURM_JOB_ID")
         if not job:
             return cls()
+        end_time = os.environ.get("SLURM_JOB_END_TIME", "")
+        if end_time.isascii() and end_time.isdecimal() and int(end_time) > 0:
+            return cls(int(end_time))
         result = subprocess.run(
             ["scontrol", "show", "job", job, "--oneliner"],
             capture_output=True,
             text=True,
             check=True,
-            timeout=10,
+            timeout=30,
         )
         match = re.search(r"\bEndTime=(\S+)", result.stdout)
         if not match or match[1] in {"Unknown", "N/A", "None"}:

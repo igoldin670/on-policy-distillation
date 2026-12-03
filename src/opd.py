@@ -398,6 +398,10 @@ def trajectory_kl(student, teacher, trajectory, device, dtype, config):
     student_logits, teacher_logits = trajectory_response_logits(
         student, teacher, trajectory, device, dtype, config
     )
+    return _response_teacher_kl(student_logits, teacher_logits, config)
+
+
+def _response_teacher_kl(student_logits, teacher_logits, config):
     return forward_kl_loss(
         student_logits,
         teacher_logits,
@@ -418,20 +422,48 @@ def backward_opd_group(
     policy_step,
     *,
     before_trajectory=None,
+    worked_ce_weight=0.0,
 ):
     """Mean of response means: long responses do not outweigh short responses."""
+    import torch
+
     if not trajectories or any(t["policy_step"] != policy_step for t in trajectories):
         raise ValueError("Rollouts must come from the current, unchanged student policy.")
-    total_loss = 0.0
+    if not 0 <= worked_ce_weight < 1:
+        raise ValueError("Worked-solution cross-entropy weight must be in [0, 1).")
+    if worked_ce_weight and any(
+        row.get("sampling_source") != "reference"
+        or not row["response_token_ids"]
+        or row["response_token_ids"][-1] not in config.eos_token_ids
+        for row in trajectories
+    ):
+        raise ValueError("The blended loss needs fixed worked solutions with a real end token.")
+    total_loss = total_kl = total_ce = 0.0
     for trajectory in trajectories:
         if before_trajectory is not None:
             before_trajectory()
-        loss = trajectory_kl(student, teacher, trajectory, device, dtype, config)
+        if worked_ce_weight:
+            student_logits, teacher_logits = trajectory_response_logits(
+                student, teacher, trajectory, device, dtype, config
+            )
+            kl = _response_teacher_kl(student_logits, teacher_logits, config)
+            # These logits already predict the following response token. Include
+            # the saved ending ID in CE and keep EOS grouping in the teacher KL.
+            targets = torch.tensor(trajectory["response_token_ids"], device=device)
+            ce = torch.nn.functional.cross_entropy(student_logits[0].float(), targets)
+            if not torch.isfinite(ce):
+                raise FloatingPointError("Worked-solution cross-entropy is not finite.")
+            loss = worked_ce_weight * ce + (1 - worked_ce_weight) * kl
+            total_ce += float(ce.detach())
+            total_kl += float(kl.detach())
+            del student_logits, teacher_logits, ce, kl
+        else:
+            loss = trajectory_kl(student, teacher, trajectory, device, dtype, config)
         scaler.scale(loss / len(trajectories)).backward()
         total_loss += float(loss.detach())
     if any(p.grad is not None for p in teacher.parameters()):
         raise RuntimeError("The frozen teacher accumulated a gradient.")
-    return {
+    metrics = {
         "loss": total_loss / len(trajectories),
         "response_tokens": sum(t["response_length"] for t in trajectories),
         "response_lengths": [t["response_length"] for t in trajectories],
@@ -440,6 +472,12 @@ def backward_opd_group(
         "examples": len(trajectories),
         "token_limit_stops": sum(t["hit_token_limit"] for t in trajectories),
     }
+    if worked_ce_weight:
+        metrics.update(
+            worked_cross_entropy=total_ce / len(trajectories),
+            teacher_kl=total_kl / len(trajectories),
+        )
+    return metrics
 
 
 def reference_kl_loss(student_logits, reference_logits, chunk_size):

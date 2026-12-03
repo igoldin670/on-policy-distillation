@@ -290,10 +290,12 @@ def make_context(
     return context
 
 
-def _specification(state, directory, config, checkpoint_hashes, *, kind, safety=None):
+def _specification(
+    state, directory, config, checkpoint_hashes, *, kind, safety=None, objective=None
+):
     code = source_hashes(state["root"])
-    objective = (
-        {
+    if safety is not None and objective is None:
+        objective = {
             "name": "stable_opd",
             "reference_kl_weight": opd.STABLE_REFERENCE_KL_WEIGHT,
             "supervised_fraction": 0.5,
@@ -301,9 +303,6 @@ def _specification(state, directory, config, checkpoint_hashes, *, kind, safety=
             "recovery_example_ids": sorted(state.get("recovery_examples", {})),
             "safety_policy": asdict(safety),
         }
-        if safety is not None
-        else None
-    )
     signature = opd.experiment_signature(
         config,
         state["protocol"],
@@ -326,6 +325,7 @@ def _specification(state, directory, config, checkpoint_hashes, *, kind, safety=
     )
     if objective is not None:
         payload["objective"] = objective
+    if objective is not None and objective["name"] == "stable_opd":
         payload["student_responses_per_update"] = STABLE_STUDENT_RESPONSES
     path = Path(directory) / "experiment.json"
     if path.exists() and json.loads(path.read_text()) != json.loads(json.dumps(payload)):
@@ -880,3 +880,174 @@ def run_stable_opd_pilot(state, *, sft_run_directory=None, run_directory=None):
             "Report packaging failed. Saved run files remain at", directory, str(error), flush=True
         )
     return result
+
+
+def matched_prefix_recipe(profile):
+    """Use the same 16-update schedule for both pure forward-KL arms."""
+    from dataclasses import replace
+
+    return replace(
+        stable_pilot_recipe(profile),
+        train_examples=128,
+        pilot_updates=16,
+        checkpoint_interval=8,
+        validation_interval=8,
+        pilot_check_interval=8,
+    )
+
+
+def run_matched_prefix_comparison(state, benchmark, *, sft_run_directory, run_directory):
+    """Change only the source of the response prefixes used for teacher KL."""
+    config = matched_prefix_recipe(state["profile"])
+    safety = stable_safety_policy()
+    _, checkpoint, evidence = resolve_profile_cold_start(
+        state["root"], state["profile"], sft_run_directory
+    )
+    if evidence["splits"] != state["cold_splits"]:
+        raise ValueError("The prepared data differ from the verified Notebook 03 data.")
+    if evidence["checkpoint_hashes"] != benchmark["starting_checkpoint_hashes"]:
+        raise ValueError("The teacher benchmark belongs to a different starting student.")
+
+    # The training population and question order are identical in both arms.
+    train = state["splits"]["train"][: config.train_examples]
+    if len(train) != config.train_examples or len({row["example_id"] for row in train}) != len(
+        train
+    ):
+        raise ValueError("The comparison requires 128 distinct scheduled training questions.")
+    state = {**state, "splits": {**state["splits"], "train": train}}
+    directory = Path(run_directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    device, dtype = _runtime()
+    record_runtime(directory, device)
+    if device.type == "cuda":
+        from src.qwen38.qualification import require_qualification
+
+        print("GPU model qualification", require_qualification(state["root"], state["profile"]))
+    budget = SlurmBudget.from_environment()
+    budget.require_time()
+    parameter_bytes = sum(path.stat().st_size for path in checkpoint.glob("*.safetensors"))
+    if shutil.disk_usage(directory).free < 18 * parameter_bytes + 4 * 2**30:
+        raise RuntimeError("The comparison needs space for two arms' recovery snapshots.")
+
+    arms = {"supervised_kd": "worked_solution", "on_policy": "student_sample"}
+    signatures = {}
+    for arm, source in arms.items():
+        arm_directory = directory / arm
+        arm_directory.mkdir(exist_ok=True)
+        signatures[arm] = _specification(
+            state,
+            arm_directory,
+            config,
+            evidence["checkpoint_hashes"],
+            kind="matched_prefix_kd",
+            safety=safety,
+            objective={
+                "name": "matched_prefix_kd",
+                "prefix_source": source,
+                "teacher_benchmark_inventory_sha256": benchmark["inventory_sha256"],
+                "safety_policy": asdict(safety),
+            },
+        )
+    write_json(directory / "teacher_benchmark.json", benchmark)
+    starter = load_profile_student(state["profile"], device, checkpoint)
+    try:
+        with isolated_evaluation_rng():
+            baseline = evaluate_model(
+                starter,
+                state,
+                state["splits"]["validation"],
+                directory,
+                "starting_sft_validation",
+                signatures,
+                device,
+                dtype,
+                budget,
+            )
+            baseline_nll = sft.validation_loss(
+                starter,
+                state["splits"]["validation"],
+                state["tokenizer"].pad_token_id,
+                device,
+                dtype,
+            )
+    finally:
+        del starter
+        opd.release_cuda_memory()
+    starting = sft.evaluation_summary(baseline, "starting_sft", "validation")
+    summary = {
+        "starting_student": starting,
+        "starting_reference_nll": baseline_nll,
+        "arms": {},
+        "status": "in_progress",
+    }
+    budget.require_time()
+    teacher = _load_teacher(state)
+    try:
+        for arm, source in arms.items():
+            budget.require_time()
+            arm_directory = directory / arm
+            write_json(arm_directory / "starting_sft_validation.json", baseline)
+            write_json(arm_directory / "teacher_benchmark.json", benchmark)
+            context = make_context(
+                state,
+                arm_directory,
+                config,
+                signatures[arm],
+                checkpoint,
+                baseline,
+                baseline_nll,
+                device,
+                dtype,
+                safety=safety,
+            )
+            context["require_starting_quality"] = True
+            result = run_training_arm(context, arm, teacher, recover_pause_validation=True)
+            history = result["history"]
+            outcome = {
+                "prefix_source": source,
+                "status": result["status"],
+                "updates": result["completed_steps"],
+                "validation": result.get("final_validation"),
+                "quality_gates": starting_quality_gates(
+                    starting, history[-1] if history else {}, baseline_nll
+                ),
+                "scored_tokens": sum(row["response_tokens"] for row in history),
+            }
+            outcome["report"] = str(
+                opd.export_report(
+                    state["root"],
+                    arm_directory,
+                    {**result, "prefix_source": source},
+                    report_name="report_matched_"
+                    + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ"),
+                )
+            )
+            summary["arms"][arm] = outcome
+            write_json(directory / "comparison.json", summary)
+            if result["status"] == "walltime_paused":
+                raise WalltimePause("Matched prefix comparison saved its last optimizer boundary.")
+    except WalltimePause:
+        summary["status"] = "walltime_paused"
+    else:
+        summary["status"] = (
+            "completed"
+            if all(row["status"] == "completed" for row in summary["arms"].values())
+            else "review_required"
+        )
+        if summary["status"] == "completed":
+            evaluations = [
+                json.loads(
+                    (
+                        directory
+                        / arm
+                        / f"{arm}_boundary_{config.optimizer_steps:04d}_validation.json"
+                    ).read_text()
+                )
+                for arm in arms
+            ]
+            summary["paired_strict_accuracy"] = opd.paired_accuracy_difference(*evaluations)
+    finally:
+        del teacher
+        opd.release_cuda_memory()
+    write_json(directory / "comparison.json", summary)
+    return summary

@@ -236,10 +236,22 @@ class IncrementalEvaluationTests(unittest.TestCase):
 
 
 class DeadlineAndProbeTests(unittest.TestCase):
+    def test_slurm_exported_deadline_needs_no_scheduler_query(self):
+        with (
+            patch.dict("os.environ", {"SLURM_JOB_ID": "42", "SLURM_JOB_END_TIME": "1800000000"}),
+            patch("subprocess.run") as call,
+        ):
+            budget = SlurmBudget.from_environment()
+        call.assert_not_called()
+        self.assertEqual(budget.end_time, 1800000000)
+        with patch("time.time", return_value=budget.end_time - 600):
+            with self.assertRaises(WalltimePause):
+                budget.require_time()
+
     def test_slurm_deadline_and_checkpoint_reserve(self):
         result = type("Result", (), {"stdout": "JobId=42 EndTime=2026-11-08T22:00:00"})()
         with (
-            patch.dict("os.environ", {"SLURM_JOB_ID": "42"}),
+            patch.dict("os.environ", {"SLURM_JOB_ID": "42", "SLURM_JOB_END_TIME": ""}),
             patch("subprocess.run", return_value=result) as call,
         ):
             budget = SlurmBudget.from_environment()
@@ -255,7 +267,7 @@ class DeadlineAndProbeTests(unittest.TestCase):
     def test_unknown_slurm_deadline_is_not_ignored(self):
         result = type("Result", (), {"stdout": "JobId=42 EndTime=Unknown"})()
         with (
-            patch.dict("os.environ", {"SLURM_JOB_ID": "42"}),
+            patch.dict("os.environ", {"SLURM_JOB_ID": "42", "SLURM_JOB_END_TIME": ""}),
             patch("subprocess.run", return_value=result),
             self.assertRaises(RuntimeError),
         ):
