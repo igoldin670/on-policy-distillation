@@ -78,6 +78,58 @@ def draw_readme_comparison(row_labels, columns):
     return fig
 
 
+def draw_readme_overview(questions, strict_matches, token_limit_stops):
+    """Summarize one on-policy update and the measured validation tradeoff."""
+    fig, ax = plt.subplots(figsize=(8.8, 3.65))
+    fig.subplots_adjust(left=0, bottom=0, right=1, top=1)
+    ax.set(xlim=(0, 1), ylim=(0, 1))
+    ax.axis("off")
+    ink, secondary, rule = "#242729", "#44494F", "#C6C9CD"
+
+    ax.text(0.05, 0.925, "One on-policy update", fontsize=19, color=secondary)
+    ax.axhline(0.885, xmin=0.05, xmax=0.95, color=rule, lw=1)
+    for x, title, detail in (
+        (0.05, "Sample", "Student writes\na fresh answer"),
+        (0.38, "Score", "Frozen teacher scores\nnext-token choices"),
+        (0.71, "Update", "Student learns\nfrom those scores"),
+    ):
+        ax.text(x, 0.765, title, fontsize=26, weight="bold", color=ink)
+        ax.text(x, 0.722, detail, va="top", fontsize=18, linespacing=1.22, color=secondary)
+    for start in (0.26, 0.59):
+        ax.annotate(
+            "",
+            xy=(start + 0.07, 0.785),
+            xytext=(start, 0.785),
+            arrowprops={"arrowstyle": "->", "color": secondary, "lw": 1.4},
+        )
+
+    ax.plot([0.82, 0.82, 0.16], [0.535, 0.482, 0.482], color=rule, lw=1.2)
+    ax.annotate(
+        "",
+        xy=(0.16, 0.537),
+        xytext=(0.16, 0.482),
+        arrowprops={"arrowstyle": "->", "color": "#777C84", "lw": 1.2},
+    )
+    ax.text(
+        0.49,
+        0.423,
+        "Sample again from the updated student",
+        ha="center",
+        fontsize=16,
+        color=secondary,
+    )
+
+    ax.axhline(0.378, xmin=0.05, xmax=0.95, color=rule, lw=1)
+    ax.text(0.05, 0.302, f"Same {questions} validation questions", fontsize=18, color=secondary)
+    for x, (before, after), label in (
+        (0.05, strict_matches, "Correct after supervised training"),
+        (0.54, token_limit_stops, "Hit the token limit at update 12"),
+    ):
+        ax.text(x, 0.147, f"{before} → {after}", fontsize=34, weight="bold", color=ink)
+        ax.text(x, 0.073, label, fontsize=18, color=secondary)
+    return fig
+
+
 def render_readme_assets():
     from src.baseline_plots import STYLE, _save
 
@@ -99,6 +151,12 @@ def render_readme_assets():
     with plt.rc_context(
         {**STYLE, "font.family": ["Liberation Sans", "DejaVu Sans"], "svg.hashsalt": "opd-readme"}
     ):
+        overview = draw_readme_overview(
+            questions,
+            (supervised["before"]["strict_matches"], supervised["after"]["strict_matches"]),
+            (supervised["after"]["capped"], update_12["token_limit_stops"]),
+        )
+        _save(overview, assets, "research_overview")
         validation = draw_readme_comparison(
             ("Original student", "Supervised", "Update 12"),
             (

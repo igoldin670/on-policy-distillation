@@ -1,8 +1,15 @@
 # On-Policy Distillation
 
-Can a small language model improve by learning from a frozen teacher's feedback
-on **its own answers**? This project recreates generalized on-policy knowledge
-distillation on GSM8K with PyTorch, Hugging Face, and Qwen.
+Can a small language model get better at math by learning from a stronger model's
+feedback on **its own attempts**? I recreated on-policy distillation on GSM8K,
+a dataset of grade-school word problems, to find out.
+
+![The student samples a fresh answer, the frozen teacher scores next-token choices on its prefixes, and only the student updates before sampling again. On the same 64 questions, strict matches rose from 9 to 17 after supervised fine-tuning. Token-limit stops rose from 8 at the supervised checkpoint to 21 at distillation update 12.](assets/research_overview.png)
+
+The notebooks start with one response. They trace how the teacher scores the
+student's next-token choices, then build up to a baseline, supervised training,
+and guarded distillation pilots. The comparisons measure whether the student
+**solves the problem, follows the answer format, and finishes**.
 
 [Research report (PDF)](docs/on_policy_distillation_research_findings.pdf) ·
 [Distillation notebook](notebooks/04_on_policy_distillation.ipynb) ·
@@ -10,18 +17,16 @@ distillation on GSM8K with PyTorch, Hugging Face, and Qwen.
 
 ## What we found
 
-Supervised fine-tuning raised strict matches from **9/64 to 17/64**. The
-November 28 distillation pilot reached **18/64** at update 12, while token-limit
-stops rose from **8/64 to 21/64**.
-
-![On the same 64 validation questions, strict matches were 9, 17, and 18 for the original student, supervised student, and update-12 student. Token-limit stops were 0, 8, and 21.](assets/validation_outcomes.png)
-
-The distillation pilots verified the training loop and exposed a stopping
-failure. **Notebook 03 remains the accepted checkpoint.** The held-out
-distillation test stays reserved. [Run provenance and quality gates](VALIDATION.md)
+The November 28 distillation pilot gained one strict match over the supervised
+student and produced thirteen more token-limit stops. The follow-up controls
+also fell short of the promotion criteria. **Notebook 03 remains the accepted
+checkpoint.** The held-out distillation test stays reserved.
+[Run provenance and quality gates](VALIDATION.md)
 
 <details>
 <summary>Exact validation counts</summary>
+
+![Strict matches and token-limit stops for the original student, supervised student, and update-12 distillation checkpoint.](assets/validation_outcomes.png)
 
 | Same 64 validation questions | Strict numeric matches | Correct format | Hit the token limit |
 | :--- | ---: | ---: | ---: |
