@@ -7,6 +7,7 @@ from itertools import pairwise
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+from matplotlib import font_manager
 from matplotlib.patches import FancyBboxPatch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -201,11 +202,20 @@ def render_readme_assets():
     decoding = follow_up["frozen_decoding"]["counts"]["nov28_newly_capped"]["mixed_step12"]
     metrics = ("repeats_phrase_three_times", "ended_with_eos", "strict_correct")
     assets = ROOT / "assets"
+    # IBM Plex Regular from https://github.com/IBM/plex/tree/ba3013d72a8419a22c758cc51c44e04ac7ea565b
+    font_manager.fontManager.addfont(assets / "fonts/IBMPlexSans-Regular.ttf")
 
     with plt.rc_context(
         {**STYLE, "font.family": ["Liberation Sans", "DejaVu Sans"], "svg.hashsalt": "opd-readme"}
     ):
-        with plt.rc_context({"savefig.facecolor": "auto", "savefig.pad_inches": 0}):
+        with plt.rc_context(
+            {
+                "font.family": "IBM Plex Sans",
+                "svg.fonttype": "path",
+                "savefig.facecolor": "auto",
+                "savefig.pad_inches": 0,
+            }
+        ):
             overview_png = _save(draw_readme_overview(), assets, "research_overview")
         render_overview_animation(overview_png)
         validation = draw_readme_comparison(
