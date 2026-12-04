@@ -14,12 +14,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 OVERVIEW_ROUTE = (
-    (0.13, 0.802),
-    (0.947, 0.802),
-    (0.947, 0.464),
-    (0.053, 0.464),
-    (0.053, 0.802),
-    (0.13, 0.802),
+    (0.18, 0.664),
+    (0.947, 0.664),
+    (0.947, 0.435),
+    (0.053, 0.435),
+    (0.053, 0.664),
+    (0.18, 0.664),
 )
 
 
@@ -88,6 +88,20 @@ def draw_readme_comparison(row_labels, columns):
     return fig
 
 
+def draw_direction(ax, start, end, y, color):
+    """Draw a connector centered on its row, with a geometric arrowhead."""
+    shoulder = end - (0.016 if end > start else -0.016)
+    ax.plot([start, end], [y, y], color=color, lw=1.6, solid_capstyle="round")
+    ax.plot(
+        [shoulder, end, shoulder],
+        [y - 0.024, y, y + 0.024],
+        color=color,
+        lw=1.6,
+        solid_capstyle="round",
+        solid_joinstyle="round",
+    )
+
+
 def draw_readme_overview(questions, strict_matches, token_limit_stops):
     """Summarize one on-policy update and the measured validation tradeoff."""
     fig, ax = plt.subplots(figsize=(8.8, 3.65))
@@ -96,44 +110,80 @@ def draw_readme_overview(questions, strict_matches, token_limit_stops):
     ax.set(xlim=(0, 1), ylim=(0, 1))
     ax.axis("off")
     ink, secondary, blue = "#F3F7FF", "#BAC8DC", "#73BBFF"
-    rail = "#284870"
+    rail = "#2C4465"
+    mono = "DejaVu Sans Mono"
 
-    ax.text(0.053, 0.919, "One on-policy update", fontsize=19, color=blue)
-    ax.plot(*zip(*OVERVIEW_ROUTE), color=rail, lw=1.6, solid_joinstyle="round")
-    ax.plot([0.13, 0.49, 0.84], [0.802] * 3, "o", ms=5.5, color=blue)
+    ax.text(0.053, 0.922, "One on-policy update", family=mono, fontsize=14, color=blue)
+    ax.axhline(0.877, xmin=0.053, xmax=0.947, color=rail, lw=0.8)
+    ax.plot(*zip(*OVERVIEW_ROUTE), color=rail, lw=1.1, solid_joinstyle="round")
+    ax.plot([0.18, 0.5, 0.82], [0.664] * 3, "D", ms=5, color="#080C14", mec=blue, mew=1.25)
     for x, title, detail in (
-        (0.086, "Sample", "Student writes\na fresh answer"),
-        (0.381, "Score", "Frozen teacher scores\nnext-token choices"),
-        (0.711, "Update", "Student learns\nfrom those scores"),
+        (0.18, "Sample", "Student writes\na fresh answer"),
+        (0.5, "Score", "Frozen teacher scores\nnext-token choices"),
+        (0.82, "Update", "Student learns\nfrom those scores"),
     ):
-        ax.text(x, 0.687, title, fontsize=26, weight="bold", color=ink)
-        ax.text(x, 0.648, detail, va="top", fontsize=18, linespacing=1.16, color=secondary)
-    for start, end, y in ((0.273, 0.32, 0.802), (0.625, 0.672, 0.802), (0.53, 0.483, 0.464)):
-        ax.annotate(
-            "",
-            xy=(end, y),
-            xytext=(start, y),
-            arrowprops={"arrowstyle": "->", "color": blue, "lw": 1.25},
+        ax.text(
+            x,
+            0.731,
+            title,
+            ha="center",
+            family=["STIXGeneral", "DejaVu Serif"],
+            fontsize=30,
+            color=ink,
         )
+        ax.text(
+            x, 0.617, detail, va="top", ha="center", fontsize=17, linespacing=1.16, color=secondary
+        )
+    for start, end, y in ((0.305, 0.375, 0.664), (0.625, 0.695, 0.664), (0.535, 0.465, 0.435)):
+        draw_direction(ax, start, end, y, blue)
 
     ax.text(
         0.5,
-        0.398,
-        "Sample again from the updated student",
+        0.371,
+        "New attempt after each update",
         ha="center",
-        fontsize=16,
+        family=mono,
+        fontsize=13,
         color=secondary,
     )
 
-    ax.axhspan(0, 0.349, color="#101B2D", lw=0)
-    ax.axhline(0.349, color=rail, lw=1)
-    ax.text(0.053, 0.277, f"Same {questions} validation questions", fontsize=18, color=secondary)
+    ax.axhspan(0, 0.324, color="#101B2D", lw=0)
+    ax.axhline(0.324, color=rail, lw=0.8)
+    ax.text(
+        0.053,
+        0.264,
+        f"Same {questions} validation questions",
+        fontsize=13,
+        family=mono,
+        color=secondary,
+    )
     for x, (before, after), label in (
         (0.053, strict_matches, "Correct after supervised training"),
         (0.54, token_limit_stops, "Hit the token limit at update 12"),
     ):
-        ax.text(x, 0.13, f"{before} → {after}", fontsize=34, weight="bold", color=blue)
-        ax.text(x, 0.058, label, fontsize=18, color=ink)
+        ax.text(
+            x + 0.03,
+            0.153,
+            str(before),
+            ha="center",
+            va="center",
+            family=mono,
+            fontsize=29,
+            color=secondary,
+        )
+        draw_direction(ax, x + 0.081, x + 0.158, 0.153, blue)
+        ax.text(
+            x + 0.225,
+            0.153,
+            str(after),
+            ha="center",
+            va="center",
+            family=mono,
+            fontsize=33,
+            weight="bold",
+            color=blue,
+        )
+        ax.text(x, 0.051, label, fontsize=17, color=ink)
     return fig
 
 
@@ -155,9 +205,10 @@ def render_overview_animation(png):
             y = height * (1 - y0 - (y1 - y0) * fraction)
             frame = base.copy()
             draw = ImageDraw.Draw(frame)
-            draw.ellipse((x - radius, y - radius, x + radius, y + radius), fill="#287BC2")
-            core = radius * 0.48
-            draw.ellipse((x - core, y - core, x + core, y + core), fill="#C4E7FF")
+            for size, color in ((radius, "#287BC2"), (radius * 0.48, "#C4E7FF")):
+                draw.polygon(
+                    ((x, y - size), (x + size, y), (x, y + size), (x - size, y)), fill=color
+                )
             frames.append(frame)
     # End on the same still as the reduced-motion version.
     frames.append(base)

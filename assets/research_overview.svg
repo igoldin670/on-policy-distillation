@@ -31,113 +31,147 @@ z
    <g id="patch_2">
     <path d="M 0 262.8
 L 633.6 262.8
-L 633.6 171.0828
-L 0 171.0828
+L 633.6 177.6528
+L 0 177.6528
 z
 " clip-path="url(#p5d4ccb4253)" style="fill: #101b2d"/>
    </g>
    <g id="line2d_1">
-    <path d="M 82.368 52.0344
-L 600.0192 52.0344
-L 600.0192 140.8608
-L 33.5808 140.8608
-L 33.5808 52.0344
-L 82.368 52.0344
-" clip-path="url(#p5d4ccb4253)" style="fill: none; stroke: #284870; stroke-width: 1.6; stroke-linecap: square"/>
+    <path d="M 33.5808 32.3244
+L 600.0192 32.3244
+" clip-path="url(#p5d4ccb4253)" style="fill: none; stroke: #2c4465; stroke-width: 0.8; stroke-linecap: square"/>
    </g>
    <g id="line2d_2">
-    <defs>
-     <path id="mdcd70fc474" d="M 0 2.75
-C 0.729309 2.75 1.428845 2.460243 1.944544 1.944544
-C 2.460243 1.428845 2.75 0.729309 2.75 0
-C 2.75 -0.729309 2.460243 -1.428845 1.944544 -1.944544
-C 1.428845 -2.460243 0.729309 -2.75 0 -2.75
-C -0.729309 -2.75 -1.428845 -2.460243 -1.944544 -1.944544
-C -2.460243 -1.428845 -2.75 -0.729309 -2.75 0
-C -2.75 0.729309 -2.460243 1.428845 -1.944544 1.944544
-C -1.428845 2.460243 -0.729309 2.75 0 2.75
-z
-" style="stroke: #73bbff"/>
-    </defs>
-    <g clip-path="url(#p5d4ccb4253)">
-     <use xlink:href="#mdcd70fc474" x="82.368" y="52.0344" style="fill: #73bbff; stroke: #73bbff"/>
-     <use xlink:href="#mdcd70fc474" x="310.464" y="52.0344" style="fill: #73bbff; stroke: #73bbff"/>
-     <use xlink:href="#mdcd70fc474" x="532.224" y="52.0344" style="fill: #73bbff; stroke: #73bbff"/>
-    </g>
+    <path d="M 114.048 88.3008
+L 600.0192 88.3008
+L 600.0192 148.482
+L 33.5808 148.482
+L 33.5808 88.3008
+L 114.048 88.3008
+" clip-path="url(#p5d4ccb4253)" style="fill: none; stroke: #2c4465; stroke-width: 1.1; stroke-linecap: square"/>
    </g>
    <g id="line2d_3">
-    <path d="M 0 171.0828
-L 633.6 171.0828
-" clip-path="url(#p5d4ccb4253)" style="fill: none; stroke: #284870; stroke-linecap: square"/>
+    <defs>
+     <path id="m930c856c0f" d="M -0 3.535534
+L 3.535534 0
+L 0 -3.535534
+L -3.535534 -0
+z
+" style="stroke: #73bbff; stroke-width: 1.25; stroke-linejoin: miter"/>
+    </defs>
+    <g clip-path="url(#p5d4ccb4253)">
+     <use xlink:href="#m930c856c0f" x="114.048" y="88.3008" style="fill: #080c14; stroke: #73bbff; stroke-width: 1.25; stroke-linejoin: miter"/>
+     <use xlink:href="#m930c856c0f" x="316.8" y="88.3008" style="fill: #080c14; stroke: #73bbff; stroke-width: 1.25; stroke-linejoin: miter"/>
+     <use xlink:href="#m930c856c0f" x="519.552" y="88.3008" style="fill: #080c14; stroke: #73bbff; stroke-width: 1.25; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="line2d_4">
+    <path d="M 193.248 88.3008
+L 237.6 88.3008
+" clip-path="url(#p5d4ccb4253)" style="fill: none; stroke: #73bbff; stroke-width: 1.6; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_5">
+    <path d="M 227.4624 94.608
+L 237.6 88.3008
+L 227.4624 81.9936
+" clip-path="url(#p5d4ccb4253)" style="fill: none; stroke: #73bbff; stroke-width: 1.6; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_6">
+    <path d="M 396 88.3008
+L 440.352 88.3008
+" clip-path="url(#p5d4ccb4253)" style="fill: none; stroke: #73bbff; stroke-width: 1.6; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_7">
+    <path d="M 430.2144 94.608
+L 440.352 88.3008
+L 430.2144 81.9936
+" clip-path="url(#p5d4ccb4253)" style="fill: none; stroke: #73bbff; stroke-width: 1.6; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_8">
+    <path d="M 338.976 148.482
+L 294.624 148.482
+" clip-path="url(#p5d4ccb4253)" style="fill: none; stroke: #73bbff; stroke-width: 1.6; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_9">
+    <path d="M 304.7616 154.7892
+L 294.624 148.482
+L 304.7616 142.1748
+" clip-path="url(#p5d4ccb4253)" style="fill: none; stroke: #73bbff; stroke-width: 1.6; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_10">
+    <path d="M 0 177.6528
+L 633.6 177.6528
+" clip-path="url(#p5d4ccb4253)" style="fill: none; stroke: #2c4465; stroke-width: 0.8; stroke-linecap: square"/>
+   </g>
+   <g id="line2d_11">
+    <path d="M 84.9024 222.5916
+L 133.6896 222.5916
+" clip-path="url(#p5d4ccb4253)" style="fill: none; stroke: #73bbff; stroke-width: 1.6; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_12">
+    <path d="M 123.552 228.8988
+L 133.6896 222.5916
+L 123.552 216.2844
+" clip-path="url(#p5d4ccb4253)" style="fill: none; stroke: #73bbff; stroke-width: 1.6; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_13">
+    <path d="M 393.4656 222.5916
+L 442.2528 222.5916
+" clip-path="url(#p5d4ccb4253)" style="fill: none; stroke: #73bbff; stroke-width: 1.6; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_14">
+    <path d="M 432.1152 228.8988
+L 442.2528 222.5916
+L 432.1152 216.2844
+" clip-path="url(#p5d4ccb4253)" style="fill: none; stroke: #73bbff; stroke-width: 1.6; stroke-linecap: round"/>
    </g>
    <g id="text_1">
-    <text style="font-size: 19px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: start; fill: #73bbff" x="33.5808" y="21.2868" transform="rotate(-0 33.5808 21.2868)">One on-policy update</text>
+    <text style="font-size: 14px; font-family: 'DejaVu Sans Mono'; text-anchor: start; fill: #73bbff" x="33.5808" y="20.4984" transform="rotate(-0 33.5808 20.4984)">One on-policy update</text>
    </g>
    <g id="text_2">
-    <text style="font-weight: 700; font-size: 26px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: start; fill: #f3f7ff" x="54.4896" y="82.2564" transform="rotate(-0 54.4896 82.2564)">Sample</text>
+    <text style="font-size: 30px; font-family: 'STIXGeneral', 'DejaVu Serif'; text-anchor: middle; fill: #f3f7ff" x="114.048" y="70.6932" transform="rotate(-0 114.048 70.6932)">Sample</text>
    </g>
    <g id="text_3">
-    <text style="font-size: 18px; font-family: 'Liberation Sans', 'DejaVu Sans'; fill: #bac8dc" transform="translate(54.4896 105.549975)">Student writes</text>
-    <text style="font-size: 18px; font-family: 'Liberation Sans', 'DejaVu Sans'; fill: #bac8dc" transform="translate(54.4896 124.41645)">a fresh answer</text>
+    <text style="font-size: 17px; font-family: 'Liberation Sans', 'DejaVu Sans'; fill: #bac8dc" transform="translate(60.191203 112.972087)">Student writes</text>
+    <text style="font-size: 17px; font-family: 'Liberation Sans', 'DejaVu Sans'; fill: #bac8dc" transform="translate(58.303937 130.790425)">a fresh answer</text>
    </g>
    <g id="text_4">
-    <text style="font-weight: 700; font-size: 26px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: start; fill: #f3f7ff" x="241.4016" y="82.2564" transform="rotate(-0 241.4016 82.2564)">Score</text>
+    <text style="font-size: 30px; font-family: 'STIXGeneral', 'DejaVu Serif'; text-anchor: middle; fill: #f3f7ff" x="316.8" y="70.6932" transform="rotate(-0 316.8 70.6932)">Score</text>
    </g>
    <g id="text_5">
-    <text style="font-size: 18px; font-family: 'Liberation Sans', 'DejaVu Sans'; fill: #bac8dc" transform="translate(241.4016 105.549975)">Frozen teacher scores</text>
-    <text style="font-size: 18px; font-family: 'Liberation Sans', 'DejaVu Sans'; fill: #bac8dc" transform="translate(241.4016 124.41645)">next-token choices</text>
+    <text style="font-size: 17px; font-family: 'Liberation Sans', 'DejaVu Sans'; fill: #bac8dc" transform="translate(232.242266 112.972087)">Frozen teacher scores</text>
+    <text style="font-size: 17px; font-family: 'Liberation Sans', 'DejaVu Sans'; fill: #bac8dc" transform="translate(245.932578 130.790425)">next-token choices</text>
    </g>
    <g id="text_6">
-    <text style="font-weight: 700; font-size: 26px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: start; fill: #f3f7ff" x="450.4896" y="82.2564" transform="rotate(-0 450.4896 82.2564)">Update</text>
+    <text style="font-size: 30px; font-family: 'STIXGeneral', 'DejaVu Serif'; text-anchor: middle; fill: #f3f7ff" x="519.552" y="70.6932" transform="rotate(-0 519.552 70.6932)">Update</text>
    </g>
    <g id="text_7">
-    <text style="font-size: 18px; font-family: 'Liberation Sans', 'DejaVu Sans'; fill: #bac8dc" transform="translate(450.4896 105.549975)">Student learns</text>
-    <text style="font-size: 18px; font-family: 'Liberation Sans', 'DejaVu Sans'; fill: #bac8dc" transform="translate(450.4896 124.41645)">from those scores</text>
-   </g>
-   <g id="patch_3">
-    <path d="M 174.975771 52.0344
-Q 187.865338 52.0344 199.357363 52.0344
-" style="fill: none; stroke: #73bbff; stroke-width: 1.25; stroke-linecap: round"/>
-    <path d="M 194.957363 49.8344
-L 199.357363 52.0344
-L 194.957363 54.2344
-" style="fill: none; stroke: #73bbff; stroke-width: 1.25; stroke-linecap: round"/>
-   </g>
-   <g id="patch_4">
-    <path d="M 398.002971 52.0344
-Q 410.892538 52.0344 422.384563 52.0344
-" style="fill: none; stroke: #73bbff; stroke-width: 1.25; stroke-linecap: round"/>
-    <path d="M 417.984563 49.8344
-L 422.384563 52.0344
-L 417.984563 54.2344
-" style="fill: none; stroke: #73bbff; stroke-width: 1.25; stroke-linecap: round"/>
-   </g>
-   <g id="patch_5">
-    <path d="M 333.805029 140.8608
-Q 320.915462 140.8608 309.423437 140.8608
-" style="fill: none; stroke: #73bbff; stroke-width: 1.25; stroke-linecap: round"/>
-    <path d="M 313.823437 143.0608
-L 309.423437 140.8608
-L 313.823437 138.6608
-" style="fill: none; stroke: #73bbff; stroke-width: 1.25; stroke-linecap: round"/>
+    <text style="font-size: 17px; font-family: 'Liberation Sans', 'DejaVu Sans'; fill: #bac8dc" transform="translate(464.741609 112.972087)">Student learns</text>
+    <text style="font-size: 17px; font-family: 'Liberation Sans', 'DejaVu Sans'; fill: #bac8dc" transform="translate(452.004891 130.790425)">from those scores</text>
    </g>
    <g id="text_8">
-    <text style="font-size: 16px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: middle; fill: #bac8dc" x="316.8" y="158.2056" transform="rotate(-0 316.8 158.2056)">Sample again from the updated student</text>
+    <text style="font-size: 13px; font-family: 'DejaVu Sans Mono'; text-anchor: middle; fill: #bac8dc" x="316.8" y="165.3012" transform="rotate(-0 316.8 165.3012)">New attempt after each update</text>
    </g>
    <g id="text_9">
-    <text style="font-size: 18px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: start; fill: #bac8dc" x="33.5808" y="190.0044" transform="rotate(-0 33.5808 190.0044)">Same 64 validation questions</text>
+    <text style="font-size: 13px; font-family: 'DejaVu Sans Mono'; text-anchor: start; fill: #bac8dc" x="33.5808" y="193.4208" transform="rotate(-0 33.5808 193.4208)">Same 64 validation questions</text>
    </g>
    <g id="text_10">
-    <text style="font-weight: 700; font-size: 34px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: start; fill: #73bbff" x="33.5808" y="228.636" transform="rotate(-0 33.5808 228.636)">9 → 17</text>
+    <text style="font-size: 29px; font-family: 'DejaVu Sans Mono'; text-anchor: middle; fill: #bac8dc" x="52.5888" y="230.670819" transform="rotate(-0 52.5888 230.670819)">9</text>
    </g>
    <g id="text_11">
-    <text style="font-size: 18px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: start; fill: #f3f7ff" x="33.5808" y="247.5576" transform="rotate(-0 33.5808 247.5576)">Correct after supervised training</text>
+    <text style="font-weight: 700; font-size: 33px; font-family: 'DejaVu Sans Mono'; text-anchor: middle; fill: #73bbff" x="176.1408" y="231.697538" transform="rotate(-0 176.1408 231.697538)">17</text>
    </g>
    <g id="text_12">
-    <text style="font-weight: 700; font-size: 34px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: start; fill: #73bbff" x="342.144" y="228.636" transform="rotate(-0 342.144 228.636)">8 → 21</text>
+    <text style="font-size: 17px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: start; fill: #f3f7ff" x="33.5808" y="249.3972" transform="rotate(-0 33.5808 249.3972)">Correct after supervised training</text>
    </g>
    <g id="text_13">
-    <text style="font-size: 18px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: start; fill: #f3f7ff" x="342.144" y="247.5576" transform="rotate(-0 342.144 247.5576)">Hit the token limit at update 12</text>
+    <text style="font-size: 29px; font-family: 'DejaVu Sans Mono'; text-anchor: middle; fill: #bac8dc" x="361.152" y="230.670819" transform="rotate(-0 361.152 230.670819)">8</text>
+   </g>
+   <g id="text_14">
+    <text style="font-weight: 700; font-size: 33px; font-family: 'DejaVu Sans Mono'; text-anchor: middle; fill: #73bbff" x="484.704" y="231.697538" transform="rotate(-0 484.704 231.697538)">21</text>
+   </g>
+   <g id="text_15">
+    <text style="font-size: 17px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: start; fill: #f3f7ff" x="342.144" y="249.3972" transform="rotate(-0 342.144 249.3972)">Hit the token limit at update 12</text>
    </g>
   </g>
  </g>
