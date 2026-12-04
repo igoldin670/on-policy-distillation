@@ -4,7 +4,12 @@ Can a small language model get better at math by learning from a stronger model'
 feedback on **its own attempts**? I recreated on-policy distillation on GSM8K,
 a dataset of grade-school word problems, to find out.
 
-![The student samples a fresh answer, the frozen teacher scores next-token choices on its prefixes, and only the student updates before sampling again. On the same 64 questions, strict matches rose from 9 to 17 after supervised fine-tuning. Token-limit stops rose from 8 at the supervised checkpoint to 21 at distillation update 12.](assets/research_overview.png)
+<p>
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="assets/research_overview.png">
+    <img src="assets/research_overview.gif" alt="The student samples a fresh answer, the frozen teacher scores next-token choices on its prefixes, and only the student updates before sampling again. On the same 64 questions, strict matches rose from 9 to 17 after supervised fine-tuning. Token-limit stops rose from 8 at the supervised checkpoint to 21 at distillation update 12.">
+  </picture>
+</p>
 
 The notebooks start with one response. They trace how the teacher scores the
 student's next-token choices, then build up to a baseline, supervised training,

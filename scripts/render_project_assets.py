@@ -3,6 +3,7 @@
 import argparse
 import json
 import sys
+from itertools import pairwise
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -11,6 +12,15 @@ from matplotlib.patches import FancyBboxPatch
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+OVERVIEW_ROUTE = (
+    (0.13, 0.802),
+    (0.947, 0.802),
+    (0.947, 0.464),
+    (0.053, 0.464),
+    (0.053, 0.802),
+    (0.13, 0.802),
+)
 
 
 def box(ax, x, y, w, h, title, detail, color):
@@ -81,53 +91,83 @@ def draw_readme_comparison(row_labels, columns):
 def draw_readme_overview(questions, strict_matches, token_limit_stops):
     """Summarize one on-policy update and the measured validation tradeoff."""
     fig, ax = plt.subplots(figsize=(8.8, 3.65))
+    fig.patch.set_facecolor("#080C14")
     fig.subplots_adjust(left=0, bottom=0, right=1, top=1)
     ax.set(xlim=(0, 1), ylim=(0, 1))
     ax.axis("off")
-    ink, secondary, rule = "#242729", "#44494F", "#C6C9CD"
+    ink, secondary, blue = "#F3F7FF", "#BAC8DC", "#73BBFF"
+    rail = "#284870"
 
-    ax.text(0.05, 0.925, "One on-policy update", fontsize=19, color=secondary)
-    ax.axhline(0.885, xmin=0.05, xmax=0.95, color=rule, lw=1)
+    ax.text(0.053, 0.919, "One on-policy update", fontsize=19, color=blue)
+    ax.plot(*zip(*OVERVIEW_ROUTE), color=rail, lw=1.6, solid_joinstyle="round")
+    ax.plot([0.13, 0.49, 0.84], [0.802] * 3, "o", ms=5.5, color=blue)
     for x, title, detail in (
-        (0.05, "Sample", "Student writes\na fresh answer"),
-        (0.38, "Score", "Frozen teacher scores\nnext-token choices"),
-        (0.71, "Update", "Student learns\nfrom those scores"),
+        (0.086, "Sample", "Student writes\na fresh answer"),
+        (0.381, "Score", "Frozen teacher scores\nnext-token choices"),
+        (0.711, "Update", "Student learns\nfrom those scores"),
     ):
-        ax.text(x, 0.765, title, fontsize=26, weight="bold", color=ink)
-        ax.text(x, 0.722, detail, va="top", fontsize=18, linespacing=1.22, color=secondary)
-    for start in (0.26, 0.59):
+        ax.text(x, 0.687, title, fontsize=26, weight="bold", color=ink)
+        ax.text(x, 0.648, detail, va="top", fontsize=18, linespacing=1.16, color=secondary)
+    for start, end, y in ((0.273, 0.32, 0.802), (0.625, 0.672, 0.802), (0.53, 0.483, 0.464)):
         ax.annotate(
             "",
-            xy=(start + 0.07, 0.785),
-            xytext=(start, 0.785),
-            arrowprops={"arrowstyle": "->", "color": secondary, "lw": 1.4},
+            xy=(end, y),
+            xytext=(start, y),
+            arrowprops={"arrowstyle": "->", "color": blue, "lw": 1.25},
         )
 
-    ax.plot([0.82, 0.82, 0.16], [0.535, 0.482, 0.482], color=rule, lw=1.2)
-    ax.annotate(
-        "",
-        xy=(0.16, 0.537),
-        xytext=(0.16, 0.482),
-        arrowprops={"arrowstyle": "->", "color": "#777C84", "lw": 1.2},
-    )
     ax.text(
-        0.49,
-        0.423,
+        0.5,
+        0.398,
         "Sample again from the updated student",
         ha="center",
         fontsize=16,
         color=secondary,
     )
 
-    ax.axhline(0.378, xmin=0.05, xmax=0.95, color=rule, lw=1)
-    ax.text(0.05, 0.302, f"Same {questions} validation questions", fontsize=18, color=secondary)
+    ax.axhspan(0, 0.349, color="#101B2D", lw=0)
+    ax.axhline(0.349, color=rail, lw=1)
+    ax.text(0.053, 0.277, f"Same {questions} validation questions", fontsize=18, color=secondary)
     for x, (before, after), label in (
-        (0.05, strict_matches, "Correct after supervised training"),
+        (0.053, strict_matches, "Correct after supervised training"),
         (0.54, token_limit_stops, "Hit the token limit at update 12"),
     ):
-        ax.text(x, 0.147, f"{before} → {after}", fontsize=34, weight="bold", color=ink)
-        ax.text(x, 0.073, label, fontsize=18, color=secondary)
+        ax.text(x, 0.13, f"{before} → {after}", fontsize=34, weight="bold", color=blue)
+        ax.text(x, 0.058, label, fontsize=18, color=ink)
     return fig
+
+
+def render_overview_animation(png):
+    """Animate one pass through the diagram while leaving all text fixed."""
+    from PIL import Image, ImageDraw
+
+    with Image.open(png) as image:
+        base = image.convert("RGB")
+    width, height = base.size
+    radius = width / 165
+    frames = []
+    for ((x0, y0), (x1, y1)), steps in zip(
+        pairwise(OVERVIEW_ROUTE), (19, 4, 18, 4, 2), strict=True
+    ):
+        for step in range(steps):
+            fraction = step / steps
+            x = width * (x0 + (x1 - x0) * fraction)
+            y = height * (1 - y0 - (y1 - y0) * fraction)
+            frame = base.copy()
+            draw = ImageDraw.Draw(frame)
+            draw.ellipse((x - radius, y - radius, x + radius, y + radius), fill="#287BC2")
+            core = radius * 0.48
+            draw.ellipse((x - core, y - core, x + core, y + core), fill="#C4E7FF")
+            frames.append(frame)
+    # End on the same still as the reduced-motion version.
+    frames.append(base)
+    frames[0].save(
+        png.with_suffix(".gif"),
+        save_all=True,
+        append_images=frames[1:],
+        duration=[420] + [80] * (len(frames) - 2) + [650],
+        optimize=True,
+    )
 
 
 def render_readme_assets():
@@ -156,13 +196,15 @@ def render_readme_assets():
             (supervised["before"]["strict_matches"], supervised["after"]["strict_matches"]),
             (supervised["after"]["capped"], update_12["token_limit_stops"]),
         )
-        _save(overview, assets, "research_overview")
+        with plt.rc_context({"savefig.facecolor": "auto", "savefig.pad_inches": 0}):
+            overview_png = _save(overview, assets, "research_overview")
+        render_overview_animation(overview_png)
         validation = draw_readme_comparison(
             ("Original student", "Supervised", "Update 12"),
             (
                 (
                     "Strict matches",
-                    "#303338",
+                    "#2563EB",
                     [(row["strict_matches"], questions) for row in stages],
                 ),
                 (
@@ -186,7 +228,7 @@ def render_readme_assets():
                 )
                 for mode, label, color in (
                     ("greedy", "Greedy", "#303338"),
-                    ("top_p", "Top-p", "#777C84"),
+                    ("top_p", "Top-p", "#2563EB"),
                 )
             ],
         )
