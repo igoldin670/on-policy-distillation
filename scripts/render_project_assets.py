@@ -13,13 +13,19 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+OVERVIEW_STAGES = (
+    ((0.18, 0.46), "Sample", "Student answer"),
+    ((0.50, 0.46), "Score", "Teacher feedback"),
+    ((0.82, 0.46), "Update", "Student weights"),
+)
+OVERVIEW_NODES = tuple(position for position, _, _ in OVERVIEW_STAGES)
 OVERVIEW_ROUTE = (
-    (0.18, 0.664),
-    (0.947, 0.664),
-    (0.947, 0.435),
-    (0.053, 0.435),
-    (0.053, 0.664),
-    (0.18, 0.664),
+    *OVERVIEW_NODES,
+    (0.94, 0.46),
+    (0.94, 0.23),
+    (0.06, 0.23),
+    (0.06, 0.46),
+    OVERVIEW_NODES[0],
 )
 
 
@@ -102,88 +108,42 @@ def draw_direction(ax, start, end, y, color):
     )
 
 
-def draw_readme_overview(questions, strict_matches, token_limit_stops):
-    """Summarize one on-policy update and the measured validation tradeoff."""
-    fig, ax = plt.subplots(figsize=(8.8, 3.65))
-    fig.patch.set_facecolor("#080C14")
+def draw_readme_overview():
+    """Show the path of one on-policy update and the return to sampling."""
+    fig, ax = plt.subplots(figsize=(8.8, 3.2))
+    background = "#090D15"
+    fig.patch.set_facecolor(background)
     fig.subplots_adjust(left=0, bottom=0, right=1, top=1)
     ax.set(xlim=(0, 1), ylim=(0, 1))
     ax.axis("off")
     ink, secondary, blue = "#F3F7FF", "#BAC8DC", "#73BBFF"
-    rail = "#2C4465"
-    mono = "DejaVu Sans Mono"
-
-    ax.text(0.053, 0.922, "One on-policy update", family=mono, fontsize=14, color=blue)
-    ax.axhline(0.877, xmin=0.053, xmax=0.947, color=rail, lw=0.8)
-    ax.plot(*zip(*OVERVIEW_ROUTE), color=rail, lw=1.1, solid_joinstyle="round")
-    ax.plot([0.18, 0.5, 0.82], [0.664] * 3, "D", ms=5, color="#080C14", mec=blue, mew=1.25)
-    for x, title, detail in (
-        (0.18, "Sample", "Student writes\na fresh answer"),
-        (0.5, "Score", "Frozen teacher scores\nnext-token choices"),
-        (0.82, "Update", "Student learns\nfrom those scores"),
-    ):
+    ax.text(0.06, 0.865, "One on-policy update", fontsize=17, color=blue, va="center")
+    ax.plot(*zip(*OVERVIEW_ROUTE), color="#3D5877", lw=1.5, solid_joinstyle="round")
+    ax.plot(*zip(*OVERVIEW_NODES), "D", ms=6, color=background, mec=blue, mew=1.25)
+    for (x, _), title, detail in OVERVIEW_STAGES:
         ax.text(
             x,
-            0.731,
+            0.704,
             title,
             ha="center",
+            va="center",
             family=["STIXGeneral", "DejaVu Serif"],
-            fontsize=30,
+            fontsize=36,
             color=ink,
         )
-        ax.text(
-            x, 0.617, detail, va="top", ha="center", fontsize=17, linespacing=1.16, color=secondary
-        )
-    for start, end, y in ((0.305, 0.375, 0.664), (0.625, 0.695, 0.664), (0.535, 0.465, 0.435)):
+        ax.text(x, 0.575, detail, va="center", ha="center", fontsize=20, color=secondary)
+    for start, end, y in ((0.307, 0.373, 0.46), (0.627, 0.693, 0.46), (0.533, 0.467, 0.23)):
         draw_direction(ax, start, end, y, blue)
 
     ax.text(
         0.5,
-        0.371,
-        "New attempt after each update",
+        0.112,
+        "Sample again with the updated student",
         ha="center",
-        family=mono,
-        fontsize=13,
+        va="center",
+        fontsize=17,
         color=secondary,
     )
-
-    ax.axhspan(0, 0.324, color="#101B2D", lw=0)
-    ax.axhline(0.324, color=rail, lw=0.8)
-    ax.text(
-        0.053,
-        0.264,
-        f"Same {questions} validation questions",
-        fontsize=13,
-        family=mono,
-        color=secondary,
-    )
-    for x, (before, after), label in (
-        (0.053, strict_matches, "Correct after supervised training"),
-        (0.54, token_limit_stops, "Hit the token limit at update 12"),
-    ):
-        ax.text(
-            x + 0.03,
-            0.153,
-            str(before),
-            ha="center",
-            va="center",
-            family=mono,
-            fontsize=29,
-            color=secondary,
-        )
-        draw_direction(ax, x + 0.081, x + 0.158, 0.153, blue)
-        ax.text(
-            x + 0.225,
-            0.153,
-            str(after),
-            ha="center",
-            va="center",
-            family=mono,
-            fontsize=33,
-            weight="bold",
-            color=blue,
-        )
-        ax.text(x, 0.051, label, fontsize=17, color=ink)
     return fig
 
 
@@ -196,8 +156,9 @@ def render_overview_animation(png):
     width, height = base.size
     radius = width / 165
     frames = []
+    durations = []
     for ((x0, y0), (x1, y1)), steps in zip(
-        pairwise(OVERVIEW_ROUTE), (19, 4, 18, 4, 2), strict=True
+        pairwise(OVERVIEW_ROUTE), (8, 8, 3, 5, 20, 5, 3), strict=True
     ):
         for step in range(steps):
             fraction = step / steps
@@ -205,18 +166,21 @@ def render_overview_animation(png):
             y = height * (1 - y0 - (y1 - y0) * fraction)
             frame = base.copy()
             draw = ImageDraw.Draw(frame)
-            for size, color in ((radius, "#287BC2"), (radius * 0.48, "#C4E7FF")):
-                draw.polygon(
-                    ((x, y - size), (x + size, y), (x, y + size), (x - size, y)), fill=color
-                )
+            draw.polygon(
+                ((x, y - radius), (x + radius, y), (x, y + radius), (x - radius, y)),
+                fill="#73BBFF",
+            )
             frames.append(frame)
+            # Pause at each labeled stage before moving to the next one.
+            durations.append(380 if step == 0 and (x0, y0) in OVERVIEW_NODES else 80)
     # End on the same still as the reduced-motion version.
     frames.append(base)
+    durations.append(650)
     frames[0].save(
         png.with_suffix(".gif"),
         save_all=True,
         append_images=frames[1:],
-        duration=[420] + [80] * (len(frames) - 2) + [650],
+        duration=durations,
         optimize=True,
     )
 
@@ -242,13 +206,8 @@ def render_readme_assets():
     with plt.rc_context(
         {**STYLE, "font.family": ["Liberation Sans", "DejaVu Sans"], "svg.hashsalt": "opd-readme"}
     ):
-        overview = draw_readme_overview(
-            questions,
-            (supervised["before"]["strict_matches"], supervised["after"]["strict_matches"]),
-            (supervised["after"]["capped"], update_12["token_limit_stops"]),
-        )
         with plt.rc_context({"savefig.facecolor": "auto", "savefig.pad_inches": 0}):
-            overview_png = _save(overview, assets, "research_overview")
+            overview_png = _save(draw_readme_overview(), assets, "research_overview")
         render_overview_animation(overview_png)
         validation = draw_readme_comparison(
             ("Original student", "Supervised", "Update 12"),

@@ -4,17 +4,12 @@ Can a small language model get better at math by learning from a stronger model'
 feedback on **its own attempts**? I recreated on-policy distillation on GSM8K,
 a dataset of grade-school word problems, to find out.
 
-<p>
+<p align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="assets/research_overview.png">
-    <img src="assets/research_overview.gif" alt="The student samples a fresh answer, the frozen teacher scores next-token choices on its prefixes, and only the student updates before sampling again. On the same 64 questions, strict matches rose from 9 to 17 after supervised fine-tuning. Token-limit stops rose from 8 at the supervised checkpoint to 21 at distillation update 12.">
+    <img src="assets/research_overview.gif" alt="One on-policy update. The student writes an answer, the frozen teacher scores next-token choices on its prefixes, and only the student updates its weights before sampling again.">
   </picture>
 </p>
-
-The notebooks start with one response. They trace how the teacher scores the
-student's next-token choices, then build up to a baseline, supervised training,
-and guarded distillation pilots. The comparisons measure whether the student
-**solves the problem, follows the answer format, and finishes**.
 
 [Research report (PDF)](docs/on_policy_distillation_research_findings.pdf) ·
 [Distillation notebook](notebooks/04_on_policy_distillation.ipynb) ·
@@ -22,16 +17,17 @@ and guarded distillation pilots. The comparisons measure whether the student
 
 ## What we found
 
-The November 28 distillation pilot gained one strict match over the supervised
-student and produced thirteen more token-limit stops. The follow-up controls
+On the same 64 validation questions, supervised training raised strict matches
+from **9 to 17**. Distillation reached **18** at update 12, while the number of
+answers that hit the token limit rose from **8 to 21**. The follow-up controls
 also fell short of the promotion criteria. **Notebook 03 remains the accepted
 checkpoint.** The held-out distillation test stays reserved.
 [Run provenance and quality gates](VALIDATION.md)
 
+![Strict matches and token-limit stops for the original student, supervised student, and update-12 distillation checkpoint.](assets/validation_outcomes.png)
+
 <details>
 <summary>Exact validation counts</summary>
-
-![Strict matches and token-limit stops for the original student, supervised student, and update-12 distillation checkpoint.](assets/validation_outcomes.png)
 
 | Same 64 validation questions | Strict numeric matches | Correct format | Hit the token limit |
 | :--- | ---: | ---: | ---: |
