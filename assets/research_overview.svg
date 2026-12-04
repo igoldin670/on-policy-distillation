@@ -91,19 +91,19 @@ L 306.0288 171.8784
     <text style="font-size: 17px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: start; fill: #73bbff" x="38.016" y="35.500094" transform="rotate(-0 38.016 35.500094)">One on-policy update</text>
    </g>
    <g id="text_2">
-    <text style="font-size: 36px; font-family: 'STIXGeneral', 'DejaVu Serif'; text-anchor: middle; fill: #f3f7ff" x="114.048" y="76.585275" transform="rotate(-0 114.048 76.585275)">Sample</text>
+    <text style="font-size: 34px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: middle; fill: #f3f7ff" x="114.048" y="76.990588" transform="rotate(-0 114.048 76.990588)">Sample</text>
    </g>
    <g id="text_3">
     <text style="font-size: 20px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: middle; fill: #bac8dc" x="114.048" y="103.091875" transform="rotate(-0 114.048 103.091875)">Student answer</text>
    </g>
    <g id="text_4">
-    <text style="font-size: 36px; font-family: 'STIXGeneral', 'DejaVu Serif'; text-anchor: middle; fill: #f3f7ff" x="316.8" y="76.585275" transform="rotate(-0 316.8 76.585275)">Score</text>
+    <text style="font-size: 34px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: middle; fill: #f3f7ff" x="316.8" y="76.990588" transform="rotate(-0 316.8 76.990588)">Score</text>
    </g>
    <g id="text_5">
     <text style="font-size: 20px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: middle; fill: #bac8dc" x="316.8" y="103.091875" transform="rotate(-0 316.8 103.091875)">Teacher feedback</text>
    </g>
    <g id="text_6">
-    <text style="font-size: 36px; font-family: 'STIXGeneral', 'DejaVu Serif'; text-anchor: middle; fill: #f3f7ff" x="519.552" y="76.585275" transform="rotate(-0 519.552 76.585275)">Update</text>
+    <text style="font-size: 34px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: middle; fill: #f3f7ff" x="519.552" y="76.990588" transform="rotate(-0 519.552 76.990588)">Update</text>
    </g>
    <g id="text_7">
     <text style="font-size: 20px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: middle; fill: #bac8dc" x="519.552" y="103.091875" transform="rotate(-0 519.552 103.091875)">Student weights</text>

@@ -127,8 +127,7 @@ def draw_readme_overview():
             title,
             ha="center",
             va="center",
-            family=["STIXGeneral", "DejaVu Serif"],
-            fontsize=36,
+            fontsize=34,
             color=ink,
         )
         ax.text(x, 0.575, detail, va="center", ha="center", fontsize=20, color=secondary)
