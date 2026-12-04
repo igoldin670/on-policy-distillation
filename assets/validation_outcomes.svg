@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="648pt" height="183.6pt" viewBox="0 0 648 183.6" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.10.8, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 183.6
+L 648 183.6
+L 648 -0
+L 0 -0
+z
+" style="fill: #ffffff"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 222.624 82.917
+L 330.336 82.917
+L 330.336 70.227
+L 222.624 70.227
+z
+" clip-path="url(#p7693acc1aa)" style="fill: #e9eaec"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 222.624 82.917
+L 237.771 82.917
+L 237.771 70.227
+L 222.624 70.227
+z
+" clip-path="url(#p7693acc1aa)" style="fill: #303338"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 222.624 120.141
+L 330.336 120.141
+L 330.336 107.451
+L 222.624 107.451
+z
+" clip-path="url(#p7693acc1aa)" style="fill: #e9eaec"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 222.624 120.141
+L 251.235 120.141
+L 251.235 107.451
+L 222.624 107.451
+z
+" clip-path="url(#p7693acc1aa)" style="fill: #303338"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 222.624 157.365
+L 330.336 157.365
+L 330.336 144.675
+L 222.624 144.675
+z
+" clip-path="url(#p7693acc1aa)" style="fill: #e9eaec"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 222.624 157.365
+L 252.918 157.365
+L 252.918 144.675
+L 222.624 144.675
+z
+" clip-path="url(#p7693acc1aa)" style="fill: #303338"/>
+   </g>
+   <g id="patch_8">
+    <path d="M 431.712 82.917
+L 539.424 82.917
+L 539.424 70.227
+L 431.712 70.227
+z
+" clip-path="url(#p7693acc1aa)" style="fill: #e9eaec"/>
+   </g>
+   <g id="patch_9">
+    <path d="M 431.712 82.917
+L 431.712 82.917
+L 431.712 70.227
+L 431.712 70.227
+z
+" clip-path="url(#p7693acc1aa)" style="fill: #777c84"/>
+   </g>
+   <g id="patch_10">
+    <path d="M 431.712 120.141
+L 539.424 120.141
+L 539.424 107.451
+L 431.712 107.451
+z
+" clip-path="url(#p7693acc1aa)" style="fill: #e9eaec"/>
+   </g>
+   <g id="patch_11">
+    <path d="M 431.712 120.141
+L 445.176 120.141
+L 445.176 107.451
+L 431.712 107.451
+z
+" clip-path="url(#p7693acc1aa)" style="fill: #777c84"/>
+   </g>
+   <g id="patch_12">
+    <path d="M 431.712 157.365
+L 539.424 157.365
+L 539.424 144.675
+L 431.712 144.675
+z
+" clip-path="url(#p7693acc1aa)" style="fill: #e9eaec"/>
+   </g>
+   <g id="patch_13">
+    <path d="M 431.712 157.365
+L 467.055 157.365
+L 467.055 144.675
+L 431.712 144.675
+z
+" clip-path="url(#p7693acc1aa)" style="fill: #777c84"/>
+   </g>
+   <g id="line2d_1">
+    <path d="M 38.88 51.192
+L 609.12 51.192
+" clip-path="url(#p7693acc1aa)" style="fill: none; stroke: #d0d1d3; stroke-linecap: square"/>
+   </g>
+   <g id="text_1">
+    <text style="font-size: 20px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: start; fill: #242729" x="38.88" y="81.743875" transform="rotate(-0 38.88 81.743875)">Original student</text>
+   </g>
+   <g id="text_2">
+    <text style="font-size: 20px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: start; fill: #242729" x="38.88" y="118.967875" transform="rotate(-0 38.88 118.967875)">Supervised</text>
+   </g>
+   <g id="text_3">
+    <text style="font-size: 20px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: start; fill: #242729" x="38.88" y="156.191875" transform="rotate(-0 38.88 156.191875)">Update 12</text>
+   </g>
+   <g id="text_4">
+    <text style="font-weight: 500; font-size: 18px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: start; fill: #242729" x="222.624" y="37.656" transform="rotate(-0 222.624 37.656)">Strict matches</text>
+   </g>
+   <g id="text_5">
+    <text style="font-weight: 500; font-size: 20px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: start; fill: #242729" x="341.7408" y="81.743875" transform="rotate(-0 341.7408 81.743875)">9/64</text>
+   </g>
+   <g id="text_6">
+    <text style="font-weight: 500; font-size: 20px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: start; fill: #242729" x="341.7408" y="118.967875" transform="rotate(-0 341.7408 118.967875)">17/64</text>
+   </g>
+   <g id="text_7">
+    <text style="font-weight: 500; font-size: 20px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: start; fill: #242729" x="341.7408" y="156.191875" transform="rotate(-0 341.7408 156.191875)">18/64</text>
+   </g>
+   <g id="text_8">
+    <text style="font-weight: 500; font-size: 18px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: start; fill: #242729" x="431.712" y="37.656" transform="rotate(-0 431.712 37.656)">Token-limit stops</text>
+   </g>
+   <g id="text_9">
+    <text style="font-weight: 500; font-size: 20px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: start; fill: #242729" x="550.8288" y="81.743875" transform="rotate(-0 550.8288 81.743875)">0/64</text>
+   </g>
+   <g id="text_10">
+    <text style="font-weight: 500; font-size: 20px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: start; fill: #242729" x="550.8288" y="118.967875" transform="rotate(-0 550.8288 118.967875)">8/64</text>
+   </g>
+   <g id="text_11">
+    <text style="font-weight: 500; font-size: 20px; font-family: 'Liberation Sans', 'DejaVu Sans'; text-anchor: start; fill: #242729" x="550.8288" y="156.191875" transform="rotate(-0 550.8288 156.191875)">21/64</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p7693acc1aa">
+   <rect x="7.2" y="7.2" width="633.6" height="169.2"/>
+  </clipPath>
+ </defs>
+</svg>

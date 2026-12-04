@@ -1,5 +1,7 @@
-"""Generate repo-native diagrams and a restrained GitHub banner (no model results)."""
+"""Render the README figures from recorded evidence and the Notebook 03 diagrams."""
 
+import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -42,6 +44,95 @@ def box(ax, x, y, w, h, title, detail, color):
         fontsize=10,
         color="#334155",
     )
+
+
+def draw_readme_comparison(row_labels, columns):
+    """Use identically scaled tracks for two directly labeled sets of proportions."""
+    fig, ax = plt.subplots(figsize=(8.8, 2.35))
+    fig.subplots_adjust(left=0, bottom=0, right=1, top=1)
+    ax.set(xlim=(0, 1), ylim=(0, 1))
+    ax.axis("off")
+    ax.axhline(0.74, xmin=0.05, xmax=0.95, color="#D0D1D3", lw=1)
+
+    rows = (0.59, 0.37, 0.15)
+    for y, label in zip(rows, row_labels, strict=True):
+        ax.text(0.05, y, label, va="center", fontsize=20, color="#242729")
+
+    track_width = 0.17
+    for x, (label, color, counts) in zip((0.34, 0.67), columns, strict=True):
+        ax.text(x, 0.82, label, fontsize=18, weight="medium", color="#242729")
+        for y, (count, total) in zip(rows, counts, strict=True):
+            if not 0 <= count <= total or total < 1:
+                raise ValueError(f"Invalid chart count for {label}: {count}/{total}")
+            ax.barh(y, track_width, height=0.075, left=x, color="#E9EAEC", linewidth=0)
+            ax.barh(y, track_width * count / total, height=0.075, left=x, color=color, linewidth=0)
+            ax.text(
+                x + track_width + 0.018,
+                y,
+                f"{count}/{total}",
+                va="center",
+                fontsize=20,
+                weight="medium",
+                color="#242729",
+            )
+    return fig
+
+
+def render_readme_assets():
+    from src.baseline_plots import STYLE, _save
+
+    records = ROOT / "notebooks/assets/04_on_policy_distillation"
+    supervised = json.loads((records / "recorded_december_checkpoint.json").read_text())[
+        "supervised"
+    ]
+    mixed = json.loads((records / "recorded_mixed_prefix.json").read_text())["validation"]
+    follow_up = json.loads((records / "recorded_december_follow_up.json").read_text())
+    update_12 = next(row for row in mixed["checkpoints"] if row["update"] == 12)
+    stages = (supervised["before"], supervised["after"], update_12)
+    questions = mixed["questions"]
+    if any(row["questions"] != questions for row in stages[:2]):
+        raise ValueError("The validation chart needs a shared question count.")
+    decoding = follow_up["frozen_decoding"]["counts"]["nov28_newly_capped"]["mixed_step12"]
+    metrics = ("repeats_phrase_three_times", "ended_with_eos", "strict_correct")
+    assets = ROOT / "assets"
+
+    with plt.rc_context(
+        {**STYLE, "font.family": ["Liberation Sans", "DejaVu Sans"], "svg.hashsalt": "opd-readme"}
+    ):
+        validation = draw_readme_comparison(
+            ("Original student", "Supervised", "Update 12"),
+            (
+                (
+                    "Strict matches",
+                    "#303338",
+                    [(row["strict_matches"], questions) for row in stages],
+                ),
+                (
+                    "Token-limit stops",
+                    "#777C84",
+                    [
+                        (row.get("capped", row.get("token_limit_stops")), questions)
+                        for row in stages
+                    ],
+                ),
+            ),
+        )
+        _save(validation, assets, "validation_outcomes")
+        decoder = draw_readme_comparison(
+            ("Repeated ≥3×", "Finished", "Strict match"),
+            [
+                (
+                    label,
+                    color,
+                    [(decoding[mode][key], decoding[mode]["generations"]) for key in metrics],
+                )
+                for mode, label, color in (
+                    ("greedy", "Greedy", "#303338"),
+                    ("top_p", "Top-p", "#777C84"),
+                )
+            ],
+        )
+        _save(decoder, assets, "decoding_outcomes")
 
 
 def render_assets():
@@ -195,4 +286,9 @@ def render_assets():
 
 
 if __name__ == "__main__":
-    render_assets()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--readme-only", action="store_true", help="Skip the Notebook 03 figures.")
+    args = parser.parse_args()
+    render_readme_assets()
+    if not args.readme_only:
+        render_assets()
