@@ -1,5 +1,9 @@
 # Release validation
 
+## README figures
+
+With the local archives in place, `python scripts/record_readme_evidence.py` verifies the source files against their SHA-256 inventories, re-scores saved answers with the strict checker, joins questions by ID and exports [outcomes, short excerpts, decoding results and token probabilities](notebooks/assets/04_on_policy_distillation/recorded_readme.json) with the archive or inventory hashes.
+
 ## Matched supervised controls · December 2, 2026
 
 Amarel job `64646845` completed eight optimizer updates in 10 minutes and
